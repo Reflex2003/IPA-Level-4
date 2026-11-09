@@ -1,0 +1,13 @@
+{
+  "name": "ipa-level-4",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IPA Level 4 Project Zero local status dashboard",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

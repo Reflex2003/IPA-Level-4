@@ -1,0 +1,61 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function derive(pin, salt) { return crypto.scryptSync(pin, salt, 32, { N: 16384, r: 8, p: 1 }); }
+
+function loadCredential(filePath, configuredPin) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  if (configuredPin) {
+    if (configuredPin.length < 8 || configuredPin.length > 64) throw new Error('IPA_PIN must be 8 to 64 characters.');
+    const salt = crypto.randomBytes(16);
+    const hash = derive(configuredPin, salt);
+    fs.writeFileSync(filePath, JSON.stringify({ version: 1, salt: salt.toString('base64'), hash: hash.toString('base64') }), { encoding: 'utf8', mode: 0o600 });
+    return { salt, hash, firstRunPin: null };
+  }
+  try {
+    const record = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const salt = Buffer.from(record.salt, 'base64');
+    const hash = Buffer.from(record.hash, 'base64');
+    if (record.version !== 1 || salt.length !== 16 || hash.length !== 32) throw new Error('invalid');
+    return { salt, hash, firstRunPin: null };
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw new Error('Local authentication file is invalid. Set IPA_PIN to repair it.');
+    const pin = crypto.randomInt(0, 100000000).toString().padStart(8, '0');
+    const salt = crypto.randomBytes(16);
+    const hash = derive(pin, salt);
+    fs.writeFileSync(filePath, JSON.stringify({ version: 1, salt: salt.toString('base64'), hash: hash.toString('base64') }), { encoding: 'utf8', mode: 0o600 });
+    return { salt, hash, firstRunPin: pin };
+  }
+}
+
+function createLocalAuth({ filePath = path.join(process.cwd(), 'var', 'state', 'auth.json'), configuredPin = process.env.IPA_PIN, now = () => Date.now(), maxAttempts = 5, windowMs = 10 * 60 * 1000 } = {}) {
+  const credential = loadCredential(filePath, configuredPin);
+  const sessions = new Map();
+  const failures = [];
+  function login(pin) {
+    const recent = failures.filter((at) => now() - at < windowMs);
+    failures.splice(0, failures.length, ...recent);
+    if (failures.length >= maxAttempts) throw Object.assign(new Error('Too many PIN attempts. Wait ten minutes, then try again.'), { statusCode: 429 });
+    const candidate = typeof pin === 'string' && pin.length <= 64 ? derive(pin, credential.salt) : crypto.randomBytes(32);
+    if (candidate.length !== credential.hash.length || !crypto.timingSafeEqual(candidate, credential.hash)) {
+      failures.push(now());
+      throw Object.assign(new Error('PIN did not match.'), { statusCode: 401 });
+    }
+    failures.length = 0;
+    const id = crypto.randomBytes(32).toString('base64url');
+    const csrfToken = crypto.randomBytes(32).toString('hex');
+    sessions.set(id, { csrfToken, expiresAt: now() + 12 * 60 * 60 * 1000 });
+    return { id, csrfToken };
+  }
+  function session(id) {
+    const value = sessions.get(id);
+    if (!value || value.expiresAt <= now()) { sessions.delete(id); return null; }
+    return value;
+  }
+  function logout(id) { return sessions.delete(id); }
+  function cookie(id, maxAge = 43200) { return `ipa_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`; }
+  return { login, session, logout, cookie, firstRunPin: credential.firstRunPin, configured: true };
+}
+
+module.exports = { createLocalAuth };
