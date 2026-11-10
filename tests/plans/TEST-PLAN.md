@@ -16,6 +16,7 @@ Tests use Node's built-in test runner and temporary directories. They do not req
 | PIN authentication | Hash-at-rest, session expiry, sign-in rate limit | PASS |
 | API boundary | Auth, CSRF, loopback Host checks, bounded server routes | PASS; ADB mock |
 | Memory | Persistence, search, update/delete, encryption and locked behavior | PASS |
+| Concurrent local state writes | Concurrent memory/task/reminder creation and one-time due reminder claiming | PASS |
 | Tasks/reminders | Validation, persistence, status update, one-shot due behavior | PASS |
 | Intent/permissions | Allowlisted parsing, multi-step refusal, disabled capabilities | PASS |
 | Model/privacy routing | Local/private choices; cloud not selected implicitly | PASS |

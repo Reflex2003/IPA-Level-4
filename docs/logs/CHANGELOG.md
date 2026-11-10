@@ -1,5 +1,12 @@
 # Change log
 
+## 2026-11-11 — Takeover audit and safe concurrent state writes
+
+- Audited the existing project, Git state, roadmap, runtime modules, and tests; confirmed this is an existing local Control Centre, not a new project.
+- Found that concurrent JSON read-modify-write operations could overwrite each other's updates. Serialized memory, task, and reminder mutations by file path within the running server process.
+- Added regression coverage for concurrent writes and due reminder claiming. `npm test`: 24 passed, 0 failed on Node.js v24.17.0.
+- Updated the milestone checkpoint and test plan. Physical phone, camera, browser speech, and USB behavior remain unverified or deferred as stated.
+
 ## 2026-10-04 — M0 foundation created
 
 - Created the `C:\IPA-Level-4` workspace.

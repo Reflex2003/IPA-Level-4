@@ -41,6 +41,12 @@ test('sensitive memory stays locked without an encryption passphrase', async () 
   assert.equal((await store.list()).length, 1);
 }));
 
+test('concurrent memory writes preserve every saved entry', async () => withDirectory(async (directory) => {
+  const store = createMemoryStore({ filePath: path.join(directory, 'memory.json'), secret: 'local-test-passphrase' });
+  await Promise.all(Array.from({ length: 24 }, (_, index) => store.create({ category: 'fact', key: `fact-${index}`, value: `value-${index}` })));
+  assert.equal((await store.list()).length, 24);
+}));
+
 test('task manager validates records, persists status, and requires known tasks', async () => withDirectory(async (directory) => {
   const service = createTaskService({ filePath: path.join(directory, 'tasks.json') });
   const task = await service.create({ title: 'Review project', priority: 'high' });
@@ -52,6 +58,12 @@ test('task manager validates records, persists status, and requires known tasks'
   assert.equal(await service.update(task.id, { status: 'done' }), null);
 }));
 
+test('concurrent task writes preserve every task', async () => withDirectory(async (directory) => {
+  const service = createTaskService({ filePath: path.join(directory, 'tasks.json') });
+  await Promise.all(Array.from({ length: 24 }, (_, index) => service.create({ title: `Task ${index}` })));
+  assert.equal((await service.list()).length, 24);
+}));
+
 test('reminders notify once when due and can be cancelled before then', async () => withDirectory(async (directory) => {
   let current = new Date('2026-11-09T10:00:00.000Z');
   const service = createAutomationService({ filePath: path.join(directory, 'reminders.json'), now: () => current });
@@ -59,6 +71,18 @@ test('reminders notify once when due and can be cancelled before then', async ()
   assert.deepEqual(await service.completeDue(), []);
   current = new Date('2026-11-09T10:01:01.000Z');
   assert.equal((await service.completeDue())[0].id, reminder.id);
+  assert.deepEqual(await service.completeDue(), []);
+}));
+
+test('concurrent reminder creation is preserved and a due reminder is claimed once', async () => withDirectory(async (directory) => {
+  let current = new Date('2026-11-09T10:00:00.000Z');
+  const service = createAutomationService({ filePath: path.join(directory, 'reminders.json'), now: () => current });
+  await Promise.all(Array.from({ length: 24 }, (_, index) => service.create({ title: `Reminder ${index}`, dueAt: '2026-11-09T10:01:00.000Z' })));
+  assert.equal((await service.list()).length, 24);
+  current = new Date('2026-11-09T10:02:00.000Z');
+  const claims = await Promise.all([service.completeDue(), service.completeDue()]);
+  assert.equal(claims.flat().length, 24);
+  assert.equal(claims.filter((claim) => claim.length > 0).length, 1);
   assert.deepEqual(await service.completeDue(), []);
 }));
 

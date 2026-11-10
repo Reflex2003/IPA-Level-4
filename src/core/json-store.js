@@ -1,6 +1,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
+const writeQueues = new Map();
+
 async function readJson(filePath, fallback) {
   try {
     return JSON.parse(await fs.readFile(filePath, 'utf8'));
@@ -17,4 +19,32 @@ async function writeJsonAtomic(filePath, value) {
   await fs.rename(temporary, filePath);
 }
 
-module.exports = { readJson, writeJsonAtomic };
+async function withJsonWriteLock(filePath, operation) {
+  const key = path.resolve(filePath);
+  const previous = writeQueues.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  writeQueues.set(key, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    if (writeQueues.get(key) === current) writeQueues.delete(key);
+    release();
+  }
+}
+
+async function mutateJson(filePath, fallback, mutate) {
+  return withJsonWriteLock(filePath, async () => {
+    const state = await readJson(filePath, fallback);
+    const result = await mutate(state);
+    await writeJsonAtomic(filePath, state);
+    return result;
+  });
+}
+
+async function replaceJson(filePath, value) {
+  return withJsonWriteLock(filePath, () => writeJsonAtomic(filePath, value));
+}
+
+module.exports = { readJson, writeJsonAtomic, mutateJson, replaceJson };

@@ -45,7 +45,7 @@ Node's built-in HTTP server serves static files and JSON APIs. The server binds 
 
 ## Data flow
 
-Runtime JSON data and logs are written under ignored `var/`. Writes use temp-file + rename. The PIN verifier is salted and does not contain the PIN. Relationship memories and user-flagged sensitive memories use AES-256-GCM when `IPA_MEMORY_PASSPHRASE` is set; without it, sensitive writes are refused. Other categories are plain local JSON and should not contain secrets. User data is never automatically sent to a model or web service.
+Runtime JSON data and logs are written under ignored `var/`. State mutations for a given JSON file are serialized within the server process and committed with temp-file + rename, preventing overlapping requests from overwriting each other. This is not a cross-process file lock; run one IPA server against a given `var/` directory. The PIN verifier is salted and does not contain the PIN. Relationship memories and user-flagged sensitive memories use AES-256-GCM when `IPA_MEMORY_PASSPHRASE` is set; without it, sensitive writes are refused. Other categories are plain local JSON and should not contain secrets. User data is never automatically sent to a model or web service.
 
 ## Deferred design
 

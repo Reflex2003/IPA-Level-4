@@ -4,7 +4,7 @@
 
 | Folder | Planned purpose | Implementation state |
 | --- | --- | --- |
-| `src/core/` | Request coordination, auth, memory, intent, tasks, reminders, policy, events, audit, routing | Implemented local MVP |
+| `src/core/` | Request coordination, auth, memory, intent, tasks, reminders, policy, events, audit, routing | Implemented local MVP; same-process JSON mutations are serialized |
 | `src/services/` | Read-only ADB status and device overview | Implemented; hardware verification pending |
 | `public/` | Web Control Centre | Implemented; local browser verification pending |
 | `components/ipa-core/` | Future independently packaged core | Reserved; logic currently lives in `src/core/` |

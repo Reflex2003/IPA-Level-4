@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { readJson, writeJsonAtomic } = require('./json-store');
+const { readJson, mutateJson, replaceJson } = require('./json-store');
 
 const CATEGORIES = ['profile', 'preference', 'relationship', 'project', 'device', 'routine', 'fact', 'context', 'task', 'configuration'];
 const SENSITIVE_CATEGORIES = new Set(['relationship']);
@@ -32,44 +32,43 @@ function createMemoryStore({ filePath = path.join(process.cwd(), 'var', 'state',
   async function create({ category, key, value, sensitive = false }) {
     if (!CATEGORIES.includes(category)) throw Object.assign(new Error('Choose a supported memory category.'), { statusCode: 400 });
     if (typeof key !== 'string' || !key.trim() || typeof value !== 'string' || !value.trim() || key.length > 120 || value.length > 4000) throw Object.assign(new Error('Memory key and value are required (maximum 120 and 4000 characters).'), { statusCode: 400 });
-    const state = await load();
-    const id = crypto.randomUUID();
-    const at = now().toISOString();
-    const protectEntry = SENSITIVE_CATEGORIES.has(category) || sensitive === true || sensitive === 'true';
-    const entry = { id, category, key: key.trim(), createdAt: at, updatedAt: at };
-    if (protectEntry) entry.protected = protect(value.trim());
-    else entry.value = value.trim();
-    state.entries.unshift(entry);
-    await writeJsonAtomic(filePath, state);
-    return reveal(entry);
+    return mutateJson(filePath, { version: 1, entries: [] }, (state) => {
+      const id = crypto.randomUUID();
+      const at = now().toISOString();
+      const protectEntry = SENSITIVE_CATEGORIES.has(category) || sensitive === true || sensitive === 'true';
+      const entry = { id, category, key: key.trim(), createdAt: at, updatedAt: at };
+      if (protectEntry) entry.protected = protect(value.trim());
+      else entry.value = value.trim();
+      state.entries.unshift(entry);
+      return reveal(entry);
+    });
   }
   async function list({ query = '', category } = {}) {
     const state = await load();
     return state.entries.map(reveal).filter((entry) => (!category || entry.category === category) && (!query || `${entry.key} ${entry.value}`.toLowerCase().includes(query.toLowerCase())));
   }
   async function remove(id) {
-    const state = await load();
-    const before = state.entries.length;
-    state.entries = state.entries.filter((entry) => entry.id !== id);
-    if (state.entries.length === before) return false;
-    await writeJsonAtomic(filePath, state);
-    return true;
+    return mutateJson(filePath, { version: 1, entries: [] }, (state) => {
+      const before = state.entries.length;
+      state.entries = state.entries.filter((entry) => entry.id !== id);
+      return state.entries.length !== before;
+    });
   }
   async function update(id, { key, value }) {
-    const state = await load();
-    const entry = state.entries.find((item) => item.id === id);
-    if (!entry) return null;
-    if (key !== undefined) {
-      if (typeof key !== 'string' || !key.trim() || key.length > 120) throw Object.assign(new Error('Memory key is invalid.'), { statusCode: 400 });
-      entry.key = key.trim();
-    }
-    if (value !== undefined) {
-      if (typeof value !== 'string' || !value.trim() || value.length > 4000) throw Object.assign(new Error('Memory value is invalid.'), { statusCode: 400 });
-      if (entry.protected) entry.protected = protect(value.trim()); else entry.value = value.trim();
-    }
-    entry.updatedAt = now().toISOString();
-    await writeJsonAtomic(filePath, state);
-    return reveal(entry);
+    return mutateJson(filePath, { version: 1, entries: [] }, (state) => {
+      const entry = state.entries.find((item) => item.id === id);
+      if (!entry) return null;
+      if (key !== undefined) {
+        if (typeof key !== 'string' || !key.trim() || key.length > 120) throw Object.assign(new Error('Memory key is invalid.'), { statusCode: 400 });
+        entry.key = key.trim();
+      }
+      if (value !== undefined) {
+        if (typeof value !== 'string' || !value.trim() || value.length > 4000) throw Object.assign(new Error('Memory value is invalid.'), { statusCode: 400 });
+        if (entry.protected) entry.protected = protect(value.trim()); else entry.value = value.trim();
+      }
+      entry.updatedAt = now().toISOString();
+      return reveal(entry);
+    });
   }
   async function exportData() { return { version: 1, entries: (await load()).entries }; }
   async function importData(data) {
@@ -77,7 +76,7 @@ function createMemoryStore({ filePath = path.join(process.cwd(), 'var', 'state',
     for (const entry of data.entries) {
       if (!entry || typeof entry.id !== 'string' || !CATEGORIES.includes(entry.category) || typeof entry.key !== 'string' || (entry.protected ? typeof entry.protected.data !== 'string' : typeof entry.value !== 'string')) throw Object.assign(new Error('Memory import contains an invalid entry.'), { statusCode: 400 });
     }
-    await writeJsonAtomic(filePath, data);
+    await replaceJson(filePath, data);
     return data.entries.length;
   }
   return { create, list, remove, update, exportData, importData, isEncryptionConfigured: () => Boolean(encryptionKey), categories: CATEGORIES };
