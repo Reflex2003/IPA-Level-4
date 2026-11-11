@@ -29,7 +29,7 @@ Tests use Node's built-in test runner and temporary directories. They do not req
 | Game Agent | Read-only mode preflight reports missing hardware/adapters | PASS (unit test) |
 | Capability/vision/game status APIs | Authenticated read-only routes do not contact Android | PASS (server test) |
 | Offline app shell | Installable manifest, static shell cache, offline fallback, and explicit API cache bypass | PASS (automated source/manifest tests) |
-| Android reverse tunnel | Unique USB selection, fixed-port ADB reverse, verification, removal, and ambiguity refusal | PASS (mock tests); live tunnel established; phone browser/login pending |
+| Android reverse tunnel | Unique USB selection, fixed-port ADB reverse, verification, removal, and ambiguity refusal | PASS (mock tests); live tunnel restored after USB reconnect; owner confirmed phone dashboard sign-in |
 
 ## Manual checks still required
 
@@ -46,7 +46,8 @@ Tests use Node's built-in test runner and temporary directories. They do not req
 | Game Agent | PARTIAL | Preflight and unavailable-mode reporting are tested; no game skill, screen observer, input, or verification adapter exists |
 | Browser speech / boundary timing | PARTIAL | Speech synthesis start/stop worked; boundary timing remains unverified |
 | Offline and restart recovery | PARTIAL | Isolated restart test passed; actual laptop offline/restart recovery remains pending |
-| USB portability | PARTIAL PASS | USB release integrity and isolated login/health/shell/feature smoke checks passed; launcher, phone browser and second host remain manual |
+| USB portability | PARTIAL PASS | Preview.3 integrity and isolated login/health/shell/feature/Mission API checks passed; launcher and second host remain manual |
+| Mission Mode | PASS (plan-only scope) | Persistent steps/checkpoints, validation and completion lock tested; no external/system actions are available |
 
 ## Evidence rules
 

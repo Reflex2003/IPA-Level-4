@@ -80,7 +80,7 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
     await fs.mkdir(path.join(releaseRoot, 'configs'), { recursive: true });
     await fs.copyFile(path.join(projectRoot, 'configs', 'feature-registry.json'), path.join(releaseRoot, 'configs', 'feature-registry.json'));
   });
-  await fs.writeFile(path.join(releaseRoot, 'package.json'), JSON.stringify(PORTABLE_PACKAGE, null, 2) + '\n', 'utf8');
+  await fs.writeFile(path.join(releaseRoot, 'package.json'), JSON.stringify({ ...PORTABLE_PACKAGE, version: releaseName }, null, 2) + '\n', 'utf8');
   await fs.writeFile(path.join(releaseRoot, 'Start-IPA.cmd'), startScript(), 'utf8');
   await fs.writeFile(path.join(releaseRoot, 'PROJECT-ZERO-INFO.md'), [
     '# IPA Project Zero — preview 0.1.0',

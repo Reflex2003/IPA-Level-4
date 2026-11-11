@@ -128,3 +128,11 @@
 - Verified all 44 SHA-256 manifest entries and ran an isolated smoke test from the USB source for login, health, app shell, and feature registry; temporary test data was kept on the laptop and removed.
 - Confirmed that the launcher itself, second-host operation, encryption, removal recovery, and hot-switch remain outstanding.
 - Full automated test suite: 45 passed, 0 failed on Node.js v24.17.0.
+
+## 2026-11-11 — Checkpointed Mission Mode and phone login
+
+- Added a plan-only Mission Mode with bounded step lists, persistent statuses, and up to 100 progress checkpoints per mission. It has no Windows, filesystem, phone, or other action adapter.
+- Exposed authenticated mission APIs and a responsive dashboard page; mission changes are audited.
+- Owner confirmed the Spark 50 loaded and signed into the live dashboard after the laptop server restart and USB tunnel recovery.
+- Staged Project Zero preview.3 on the verified SanDisk. Its 45-file manifest and isolated login, health, shell, feature-registry, and Mission Mode API smoke checks passed; temporary test state was removed.
+- Automated suite: 46 passed, 0 failed.

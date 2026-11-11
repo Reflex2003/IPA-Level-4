@@ -9,6 +9,8 @@ const CAPABILITIES = Object.freeze({
   'memory.write': { risk: 'medium', enabled: true },
   'task.read': { risk: 'low', enabled: true },
   'task.write': { risk: 'medium', enabled: true },
+  'mission.read': { risk: 'low', enabled: true },
+  'mission.write': { risk: 'medium', enabled: true },
   'system.inspect': { risk: 'low', enabled: true },
   'camera.preview': { risk: 'high', enabled: false },
   'microphone.capture': { risk: 'high', enabled: false },

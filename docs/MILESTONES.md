@@ -7,7 +7,7 @@ This file is the current project state record. Status is based on source inspect
 - Local-first Node.js Control Centre bound to loopback, with PIN sign-in, session/CSRF checks, request bounds, local Host/Origin checks, security headers, and sign-in rate limiting.
 - Deterministic allowlisted chat/command flow, bounded conversation context, tasks, one-shot reminders, local memory CRUD/search/import/export, diagnostics, resource snapshots, knowledge registry, capability policy, model registry, declarative plugin list, events, and redacted audit log.
 - User-started read-only ADB status and device overview adapters. Opening the app does not contact Android.
-- Automated tests: **45 passed, 0 failed** on Node.js v24.17.0, including safe USB/wireless labeling, selected-target tunnel actions, unselected-chat guards, port-conflict guidance, offline-shell behavior, device capability, vision-session, Game Agent, Project Zero packaging, and synthetic-frame image-metric coverage. ADB/provider unit cases use mocks; no Android camera or game-control adapter is present.
+- Automated tests: **46 passed, 0 failed** on Node.js v24.17.0, including checkpointed Mission Mode, safe USB/wireless labeling, selected-target tunnel actions, offline-shell behavior, device capability, vision-session, Game Agent, Project Zero packaging, and synthetic-frame image-metric coverage. ADB/provider unit cases use mocks; no Android camera or game-control adapter is present.
 - JSON state writes for memory, tasks, and reminders are serialized within the server process to prevent lost updates from overlapping requests. Regression tests cover concurrent creates and one-time reminder claiming.
 - A browser check confirmed local sign-in, a supported `help` response, browser speech start/stop, and camera preview start/stop. The preview was stopped after confirmation.
 
@@ -23,13 +23,14 @@ This file is the current project state record. Status is based on source inspect
 - A user-triggered ADB device picker keeps target identifiers in server memory and out of the browser, files, and logs. It labels the detected Spark entries as one USB connection and two wireless connections without exposing identifiers. Selecting the USB target through the new service and running read-only status/device-info checks both succeeded on the physical phone; the browser UI still needs a server restart to load this code.
 - A project book DOCX with six architecture figures and an internally linked contents list was generated and structurally inspected. Visual rendering could not run because Microsoft Word and LibreOffice are not installed on this laptop environment.
 - The web Control Centre is now installable as a mobile web app. Its offline worker caches only static public files and a safe offline page; all API requests bypass the cache. Actual Android install/browser behavior remains a manual check.
-- An explicit `android:link` / `android:unlink` helper creates and removes a verified ADB reverse tunnel for the mobile web app. The live tunnel is currently established to the connected Spark 50 USB target; the phone still needs a manual browser open and PIN sign-in.
+- An explicit `android:link` / `android:unlink` helper creates and removes an ADB reverse tunnel for the mobile web app. After the owner reconnected USB debugging, the tunnel was restored and the owner confirmed the Spark 50 opened the live dashboard and accepted the IPA PIN. PWA installation remains unchecked.
 - Server restart recovery passed in an isolated temporary test: tasks, memory, and reminders persisted, while old sessions expired.
 - Windows integration is read-only resource inspection; no shell or OS control actions are enabled.
+- Mission Mode saves plan-only goals, bounded steps, status, and up to 100 progress checkpoints. Missions never execute system actions.
 
 ## IMPLEMENTED BUT UNVERIFIED
 
-- The browser UI has not yet loaded the new device picker because the existing server process is still running. The picker/service path itself was exercised directly against the Spark 50: it found three entries for TECNO KN4 / Android 16, labeled one USB and two wireless, then selected USB and passed read-only status plus device-info checks. Samsung Galaxy A03 Core remains unchecked.
+- The owner confirmed the phone browser can load and sign into IPA after reconnecting USB debugging. The visual device-picker controls remain unchecked; direct selected-target status/device-info checks passed. Samsung Galaxy A03 Core remains unchecked.
 - Browser speech boundary-event timing and real microphone/voice input remain unverified.
 - An isolated integration test now restarts the server, confirms tasks/memory/reminders persist, and confirms in-memory sessions expire. Recovery of the user's existing runtime state after an actual laptop restart/offline event remains unverified.
 
@@ -42,9 +43,9 @@ This file is the current project state record. Status is based on source inspect
 - Generative/local/cloud model adapters, specialized multi-agent execution, natural-language voice input, voice identity, phoneme/viseme lip-sync, face/object recognition, Windows actions, Android companion and authenticated handoff, web access, executable plugin sandbox/lifecycle, and Project Zero full portability/recovery.
 - Project Zero remains the final phase by design.
 
-## BLOCKED
+## MANUAL CHECKS REMAIN
 
-- Spark 50 browser UI gate: the current process (PID 16028) still serves older code. A manual IPA restart is required once; afterward, scan and choose **TECNO KN4 · USB** or one of the wireless entries from Devices. The new service's physical read-only checks already pass. Samsung check remains pending.
+- After the latest Mission Mode code change, restart IPA once more and verify the page in the signed-in phone browser. The previous dashboard sign-in is confirmed; this new Mission Mode UI has not been opened yet. The device picker’s visual flow and Samsung check also remain pending.
 
 ## CURRENT CHECKPOINT
 
@@ -55,10 +56,10 @@ This file is the current project state record. Status is based on source inspect
 
 ## NEXT TASK
 
-1. Restart IPA once so it loads the device picker. In Devices, click **Find connected devices**, choose **TECNO KN4 · USB** (or a wireless entry), then click **Check connection** and **Read device info**. The selected-target service was already tested directly against the physical Spark 50. Never retain temporary endpoints or pairing codes.
-2. On the phone, open Android Chrome at `http://127.0.0.1:3114` and sign in; the verified USB tunnel is already prepared, and the app still requires the laptop server.
+1. Restart IPA after the current code changes. In Devices, click **Find connected devices**, choose **TECNO KN4 · USB**, then click **Check connection** and **Read device info**. Phone login over the restored tunnel is confirmed. Never retain temporary endpoints or pairing codes.
+2. Optionally install the PWA on Android and verify the offline notice while disconnected from the laptop server.
 3. Complete the Samsung Galaxy A03 Core read-only check when its connection is available.
-4. Connect a real authorized vision provider and trusted-device discovery before photography analysis; keep camera/game actions unavailable until those adapters are tested. Keep Project Zero last.
+4. Connect a real authorized vision provider and trusted-device discovery before photography analysis; keep camera/game actions unavailable until those adapters are tested. Continue Project Zero recovery work separately from the staged preview.
 
 ## Roadmap gates
 
@@ -73,6 +74,7 @@ This file is the current project state record. Status is based on source inspect
 | Game Agent | Preflight foundation only; all modes unavailable | Trusted screen-observation provider, bundled game skill, safe input/verification adapter, then incremental physical checks |
 | Android handoff | Read-only ADB only | Companion, authentication, synchronization and recovery design |
 | Mobile web shell | Static PWA assets, offline notice, no private API caching | Physical install/update and laptop-server tunnel behavior on Android |
-| Project Zero USB | Partial preview | Release 0.1.0-preview.1 on verified SanDisk; 44-entry integrity and isolated login/health/shell/registry smoke passed; manual launcher, encrypted state, recovery/hot-switch, phone and second host remain |
+| Project Zero USB | Partial preview | Release 0.1.0-preview.3 on verified SanDisk; 45-entry integrity and isolated login/health/shell/registry/Mission API smoke passed; manual launcher, encrypted state, recovery/hot-switch and second host remain |
+| Mission Mode | Partial, plan-only | Persistent goals, steps and checkpoints pass tests; no autonomous OS/device action or troubleshooting hypothesis engine |
 
 Do not call IPA production-complete until physical integrations, browser-dependent behavior, offline/recovery, security review, and packaging have evidence. The USB contains a preview only; it is not yet a secure, recoverable hot-switch deployment.

@@ -6,6 +6,7 @@ const { createDeviceInfoService } = require('./services/device-info-service');
 const { createAdbTargetService } = require('./services/adb-target-service');
 const { createMemoryStore } = require('./core/memory-store');
 const { createTaskService } = require('./core/task-service');
+const { createMissionService } = require('./core/mission-service');
 const { createAutomationService } = require('./core/automation-service');
 const { createEventBus } = require('./core/event-bus');
 const { createAuditLog } = require('./core/audit-log');
@@ -78,6 +79,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const auth = createLocalAuth({ filePath: path.join(dataRoot, 'state', 'auth.json'), ...(authPin ? { configuredPin: authPin } : {}), ...(now ? { now: () => now().getTime() } : {}) });
   const memoryStore = createMemoryStore({ filePath: path.join(dataRoot, 'state', 'memory.json'), ...(memoryPassphrase ? { secret: memoryPassphrase } : {}), ...(now ? { now } : {}) });
   const taskService = createTaskService({ filePath: path.join(dataRoot, 'state', 'tasks.json'), ...(now ? { now } : {}) });
+  const missionService = createMissionService({ filePath: path.join(dataRoot, 'state', 'missions.json'), ...(now ? { now } : {}) });
   const automationService = createAutomationService({ filePath: path.join(dataRoot, 'state', 'reminders.json'), ...(now ? { now } : {}) });
   const permissionPolicy = createPermissionPolicy();
   const modelRouter = createModelRouter();
@@ -183,6 +185,10 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (memoryMatch && request.method === 'PUT') { const entry = await memoryStore.update(memoryMatch[1], await readBody(request)); if (!entry) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.update', 'Memory updated.', { id: entry.id, category: entry.category }); sendJson(response, 200, { entry }); return; }
       if (memoryMatch && request.method === 'DELETE') { const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required before forgetting a memory.' }); return; } const removed = await memoryStore.remove(memoryMatch[1]); if (!removed) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.delete', 'Memory explicitly deleted.'); sendJson(response, 200, { deleted: true }); return; }
       if (request.method === 'GET' && pathname === '/api/tasks') { sendJson(response, 200, { tasks: await taskService.list() }); return; }
+      if (request.method === 'GET' && pathname === '/api/missions') { permissionPolicy.assert('mission.read'); sendJson(response, 200, { missions: await missionService.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/missions') { permissionPolicy.assert('mission.write'); const mission = await missionService.create(await readBody(request)); eventBus.publish('mission', 'A plan-only mission was created.', { missionId: mission.id }); await auditLog.write('mission.create', 'Plan-only mission created.', { missionId: mission.id }); sendJson(response, 201, { mission }); return; }
+      const missionMatch = pathname.match(/^\/api\/missions\/([a-f0-9-]{36})$/i);
+      if (missionMatch && request.method === 'PATCH') { permissionPolicy.assert('mission.write'); const mission = await missionService.update(missionMatch[1], await readBody(request)); if (!mission) { sendJson(response, 404, { error: 'Mission not found.' }); return; } await auditLog.write('mission.checkpoint', 'Mission checkpoint saved.', { missionId: mission.id, status: mission.status }); sendJson(response, 200, { mission }); return; }
       if (request.method === 'POST' && pathname === '/api/tasks') { const task = await taskService.create(await readBody(request)); eventBus.publish('task', 'A task was added.', { taskId: task.id }); await auditLog.write('task.create', 'Task added.', { taskId: task.id }); sendJson(response, 201, { task }); return; }
       const taskMatch = pathname.match(/^\/api\/tasks\/([a-f0-9-]{36})$/i);
       if (taskMatch && request.method === 'PATCH') { const task = await taskService.update(taskMatch[1], await readBody(request)); if (!task) { sendJson(response, 404, { error: 'Task not found.' }); return; } await auditLog.write('task.update', 'Task updated.', { taskId: task.id, status: task.status }); sendJson(response, 200, { task }); return; }
@@ -215,7 +221,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, memoryStore, taskService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, memoryStore, taskService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
 }
 
 if (require.main === module) {

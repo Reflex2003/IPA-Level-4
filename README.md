@@ -32,7 +32,9 @@ With IPA running and the phone connected by USB debugging, run `npm run android:
 
 ### Project Zero USB preview
 
-Release `0.1.0-preview.1` has been staged at `E:\IPA-Project-Zero\releases\0.1.0-preview.1`. The target was a verified removable-drive folder; the builder never formatted the drive. The release's 44-file SHA-256 check and isolated login/health/shell/feature smoke test passed. On the USB, run `Start-IPA.cmd`; the host must provide Node.js 24 or newer. Before launch, the package checks its SHA-256 manifest for accidental changes. The manifest is not a signed authenticity guarantee.
+The current preview is staged at `E:\IPA-Project-Zero\releases\0.1.0-preview.3`. The target was a verified removable-drive folder; the builder never formatted the drive. The release is built with `node tools/project-zero/package.js --target E:\IPA-Project-Zero --release 0.1.0-preview.3`. On the USB, run `Start-IPA.cmd`; the host must provide Node.js 24 or newer. Before launch, the package checks its SHA-256 manifest for accidental changes. The manifest is not a signed authenticity guarantee.
+
+Preview.3 passed its manifest check and an isolated smoke test for login, health, app shell, feature registry, and Mission Mode list/create APIs. The smoke test used temporary local state and removed it afterward; the USB launcher and second-host run remain unverified.
 
 The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
 
@@ -43,7 +45,8 @@ The preview stores fresh runtime state in its own USB `data` folder and does not
 - Deterministic command parsing for help, user-triggered status/device info, resources, explicit memory saves, and tasks. It refuses unsupported OS, web, and device actions.
 - Persistent tasks and one-shot reminders. Reminders surface while the Control Centre is open; they do not execute commands or use OS notifications.
 - Local memory CRUD, search, export/import, and encryption for relationship entries and user-flagged sensitive entries when a passphrase is configured.
-- Read-only ADB status/device overview with a user-triggered phone picker. The picker hides raw serials/endpoints, distinguishes USB from wireless entries, and keeps the selection in memory; no hardware check runs when the app opens. The new service path passed direct read-only status and info checks on the Spark 50; the running browser UI still needs one restart to load it.
+- Read-only ADB status/device overview with a user-triggered phone picker. The picker hides raw serials/endpoints, distinguishes USB from wireless entries, and keeps the selection in memory; no hardware check runs when the app opens. Direct read-only status and info checks passed on the Spark 50, and the owner confirmed phone dashboard sign-in through the USB tunnel.
+- Plan-only Mission Mode saves goals, steps, status and checkpoints locally. It does not execute system or device actions.
 - Device capability profiles, a shared vision-session contract, and Game Agent readiness checks. Android capabilities remain unknown until reported; no physical vision provider or game control adapter is connected.
 - User-activated camera preview with local light/contrast/edge checks, a composition grid, and an explicit still-save action; browser speech synthesis with word-boundary mouth cues where supported.
 - Installable mobile web app shell. It caches only public UI assets and an offline notice; private API responses and sign-in data are never cached, and live controls still need the laptop IPA server.

@@ -83,6 +83,16 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     assert.ok((await featureResponse.json()).features.some((feature) => feature.id === 'project-zero-usb'));
     assert.equal(calls.length, 0, 'capability/vision/game/feature status does not contact Android');
 
+    const missionList = await fetch(`${base}/api/missions`, { headers: { Cookie: cookie } });
+    assert.equal(missionList.status, 200);
+    const missionCreate = await fetch(`${base}/api/missions`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ goal: 'Prepare environment', steps: ['Inspect tools', 'Save result'] }) });
+    assert.equal(missionCreate.status, 201);
+    const createdMission = (await missionCreate.json()).mission;
+    assert.equal(createdMission.mode, 'plan-only');
+    const missionCheckpoint = await fetch(`${base}/api/missions/${createdMission.id}`, { method: 'PATCH', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ stepId: createdMission.steps[0].id, stepStatus: 'active' }) });
+    assert.equal(missionCheckpoint.status, 200);
+    assert.equal((await missionCheckpoint.json()).mission.status, 'active');
+
     const denied = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'No CSRF token' }) });
     assert.equal(denied.status, 403);
 

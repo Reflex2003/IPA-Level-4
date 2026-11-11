@@ -83,6 +83,7 @@ async function loadView(name) {
   if (name === 'memory') await Promise.all([loadMemories(), loadMemorySecurity()]);
   if (name === 'tasks') await loadTasks();
   if (name === 'automation') await loadReminders();
+  if (name === 'missions') await loadMissions();
   if (name === 'knowledge') await loadKnowledge();
   if (name === 'models') await loadModels();
   if (name === 'plugins') await loadPlugins();
@@ -251,6 +252,32 @@ async function loadReminders() {
     root.append(card);
   });
 }
+
+async function loadMissions() {
+  const { missions } = await api('/api/missions'); const root = $('#mission-list'); root.replaceChildren(); root.classList.toggle('empty-state', !missions.length);
+  if (!missions.length) { root.textContent = 'No mission plans saved yet.'; return; }
+  for (const mission of missions) {
+    const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('span', `state-pill state-pill--${mission.status}`, mission.status), make('time', 'tiny muted', formatTime(mission.updatedAt)));
+    card.append(heading, make('strong', '', mission.goal), make('p', 'tiny muted', 'Plan only · progress saves automatically'));
+    const steps = make('ol', 'mission-steps');
+    for (const step of mission.steps) {
+      const row = make('li', 'mission-step'); const label = make('span', '', step.title); row.append(make('span', `state-pill state-pill--${step.status}`, step.status), label);
+      if (step.status !== 'done' && !['completed', 'paused', 'blocked'].includes(mission.status)) { const button = make('button', 'text-button', step.status === 'active' ? 'Mark done' : 'Start step'); button.addEventListener('click', async () => { try { await api(`/api/missions/${mission.id}`, { method: 'PATCH', body: { stepId: step.id, stepStatus: step.status === 'active' ? 'done' : 'active' } }); await loadMissions(); } catch (error) { showNotice(error.message, 'error'); } }); row.append(button); }
+      steps.append(row);
+    }
+    card.append(steps);
+    const latest = mission.checkpoints.at(-1); if (latest) card.append(make('p', 'tiny muted', `Last checkpoint: ${latest.summary}`));
+    if (!['completed', 'paused', 'blocked'].includes(mission.status)) { const pause = make('button', 'text-button', 'Pause mission'); pause.addEventListener('click', async () => { try { await api(`/api/missions/${mission.id}`, { method: 'PATCH', body: { status: 'paused', note: 'Paused by user.' } }); await loadMissions(); } catch (error) { showNotice(error.message, 'error'); } }); card.append(pause); }
+    root.append(card);
+  }
+}
+
+$('#mission-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget); const steps = String(form.get('steps') || '').split(/\r?\n/).map((step) => step.trim()).filter(Boolean);
+  try { await api('/api/missions', { method: 'POST', body: { goal: form.get('goal'), steps } }); event.currentTarget.reset(); await loadMissions(); showNotice('Mission plan saved. IPA did not run any actions.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-missions').addEventListener('click', () => loadMissions().catch((error) => showNotice(error.message, 'error')));
 
 $('#reminder-form').addEventListener('submit', async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); body.dueAt = new Date(body.dueAt).toISOString(); try { await api('/api/reminders', { method: 'POST', body }); event.currentTarget.reset(); await loadReminders(); $('#reminder-status').textContent = 'Scheduled locally. Leave the Control Centre open to see it become due.'; } catch (error) { showNotice(error.message, 'error'); } });
 

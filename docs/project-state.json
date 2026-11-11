@@ -19,7 +19,7 @@
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 45,
+      "passed": 46,
       "failed": 0,
       "nodeVersion": "24.17.0"
     },
@@ -35,7 +35,7 @@
       "selectedUsbReadOnlyStatus": "passed",
       "selectedUsbDeviceInfo": "passed",
       "verifiedAdbReverseTunnel": "linked on port 3114 through USB",
-      "controlCentreUi": "pending server restart and user-side verification",
+      "controlCentreUi": "owner confirmed phone browser loaded and signed into the live dashboard after server restart and USB tunnel recovery",
       "camera": "not tested in this checkpoint"
     },
     "projectBook": {
@@ -46,11 +46,11 @@
     },
     "projectZero": {
       "drive": "E: (SanDisk Cruzer Blade, FAT32)",
-      "release": "0.1.0-preview.1",
-      "filesVerified": 44,
-      "packageBytes": 412764,
+      "release": "0.1.0-preview.3",
+      "filesVerified": 45,
+      "packageBytes": 426431,
       "integrity": "passed",
-      "isolatedUsbCodeSmoke": "login, health, shell, and feature registry passed; temporary local data removed",
+      "isolatedUsbCodeSmoke": "login, health, shell, feature registry, mission list and mission creation passed; temporary local state removed",
       "launcherOnUsb": "not yet manually launched",
       "hotSwitch": "not implemented"
     }
@@ -159,17 +159,23 @@
     {
       "id": "project-zero-usb",
       "status": "partial",
-      "evidence": "Release 0.1.0-preview.1 staged on verified SanDisk; 44-file integrity and isolated login/health/shell/feature checks passed."
+      "evidence": "Preview.3 staged on the verified SanDisk; 45-file integrity plus isolated login, health, shell, registry and mission API smoke checks passed."
     },
     {
       "id": "documentation",
       "status": "partial",
       "evidence": "Architecture, milestone, test plan and project book exist; book could not be visually rendered in this environment"
+    },
+    {
+      "id": "mission-mode",
+      "status": "partial",
+      "evidence": "Plan-only goals and steps are stored locally with progress checkpoints; actions require the owner and no machine-control adapter is available."
     }
   ],
   "manualGates": [
+    "After the next laptop server restart, reopen the phone dashboard and verify Mission Mode; the live mobile dashboard itself has already passed sign-in.",
     "Manually launch the USB preview once and confirm the printed local URL and first-run PIN behavior.",
-    "Restart the existing laptop IPA process and manually verify the new Android device picker and sign-in in Chrome.",
+    "Optionally install the PWA and check its offline notice on the Spark 50.",
     "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
     "Test on a second compatible host; Node.js 24+ is required.",
     "Add protected full-state backup/encryption and safe removal recovery before using portable state for personal data."

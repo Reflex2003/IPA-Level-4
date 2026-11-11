@@ -21,6 +21,7 @@ test('Project Zero package excludes laptop runtime state and verifies every ship
     const result = await buildRelease(path.join(directory, 'USB'));
     assert.equal(result.verification.valid, true);
     assert.ok(result.files > 10);
+    assert.equal(JSON.parse(await fs.readFile(path.join(result.releaseRoot, 'package.json'), 'utf8')).version, '0.1.0-preview.1');
     await assert.rejects(fs.stat(path.join(result.releaseRoot, 'var', 'state', 'auth.json')));
     await assert.rejects(fs.stat(path.join(result.releaseRoot, 'docs', 'Baraka_Nest_Project_Documentation.docx')));
     const check = await verifyPackage(result.releaseRoot);
