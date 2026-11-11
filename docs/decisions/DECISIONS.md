@@ -15,6 +15,7 @@
 | ADR-011 | Expand the local dashboard into a modular Control Centre with safe defaults | Accepted | The user authorized completing the broader IPA project; high-risk integrations remain disabled until their provider, device, or permission boundary is configured |
 | ADR-012 | Protect local APIs with first-run PIN sessions, loopback/Host checks, and CSRF | Accepted | Browser UI can manage personal data, so localhost alone is not an adequate request boundary |
 | ADR-013 | Keep runtime state under ignored `var/` and do not commit it | Accepted | Authentication verifier, memory, tasks and audit records are machine/user-specific |
+| ADR-014 | Separate reported capabilities, trust and permission; share explicit vision provider boundaries with photography and game observation | Accepted | Prevents hardware assumptions and keeps camera/game actions unavailable until authorized adapters exist |
 
 ## Decision template
 

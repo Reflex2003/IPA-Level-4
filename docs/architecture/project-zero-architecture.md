@@ -458,6 +458,12 @@ from the beginning rather than being treated as a final add-on.
 Implementation will begin after the foundational architecture,
 security requirements, and dependency strategy have been established.
 
+## 22. Current preview release — 2026-11-11
+
+The owner has authorized work on the existing SanDisk Cruzer Blade. The selected `E:` volume was inspected as a healthy, removable FAT32 volume with 14.59 GB free; no format was performed. A versioned portable Control Centre preview is being prepared from an allowlist, with no laptop runtime data copied. It requires host Node.js 24+, uses a release-local data directory, and verifies packaged file hashes at startup. Hash checking detects accidental changes only; authenticity signing is not implemented.
+
+The preview does not yet provide full-state encryption, USB removal detection, hot-switch to the laptop core, cross-device sync, a bundled runtime, or verified compatibility on a second host. Stop the server before removing the USB.
+
 ---
 
 # Final Principle

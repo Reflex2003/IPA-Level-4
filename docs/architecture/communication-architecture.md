@@ -42,12 +42,13 @@ It may be used for:
 - Testing.
 - Development automation.
 
+For the mobile web Control Centre, `npm run android:link` creates a fixed-port ADB reverse tunnel to `127.0.0.1`. The helper chooses one unique USB device when available, refuses ambiguous USB targets, verifies the mapping, and never prints serials or endpoints. IPA still requires PIN sign-in. `npm run android:unlink` removes the mapping. This is a developer link, not the future authenticated device synchronization protocol.
+
 ADB is not intended to become the only communication mechanism.
 
 ### 4.5 Local Network
 
-The local network is expected to be the primary communication environment
-for devices operating within the same network.
+Local-network communication remains a future option; the current IPA HTTP server listens only on loopback and is not reachable directly over Wi-Fi or Ethernet.
 
 Possible configurations:
 

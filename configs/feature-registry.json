@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "project": "IPA — Ian's Personal Assistant",
+  "owner": "Ian Morgan Mwende",
+  "updatedAt": "2026-11-11",
+  "statusDefinitions": {
+    "IMPLEMENTED": "Code exists and is integrated, but full behavior has not been verified.",
+    "VERIFIED": "The recorded test/evidence scope has actually passed.",
+    "PARTIAL": "A foundation or limited workflow exists; meaningful capability remains.",
+    "MANUAL": "The next verification or permission step requires a person or physical device.",
+    "BLOCKED": "A named technical, platform, resource, or credential limit prevents implementation now.",
+    "PLANNED": "No implementation is present yet."
+  },
+  "features": [
+    { "id": "local-control-centre", "name": "Local Control Centre", "status": "IMPLEMENTED", "evidence": "Loopback Node.js web app with PIN login, CSRF checks, local dashboard, tasks, memory and diagnostics.", "nextStep": "Restart the current server and verify the latest UI." },
+    { "id": "identity-security", "name": "Identity and local security", "status": "VERIFIED", "evidence": "PIN verifier, expiring sessions, request protections and sign-in throttling pass automated tests.", "nextStep": "Review shared-Windows-account risks before production use." },
+    { "id": "memory", "name": "Local memory", "status": "VERIFIED", "evidence": "CRUD, search, encrypted sensitive entries, import/export and concurrent writes pass automated tests.", "nextStep": "Add protected full-state backup/restore and provenance." },
+    { "id": "tasks-automation", "name": "Tasks and reminders", "status": "PARTIAL", "evidence": "Persistent tasks and one-shot reminders; reminder delivery requires the dashboard to be open.", "nextStep": "Add a safe background notification adapter if the host permits it." },
+    { "id": "intent-context", "name": "Intent and conversation context", "status": "PARTIAL", "evidence": "Allowlisted deterministic commands and bounded in-memory context; no general reasoning model.", "nextStep": "Connect an authorized model only after local resource/runtime checks." },
+    { "id": "model-routing", "name": "AI/model routing", "status": "BLOCKED", "evidence": "Routing policy exists; no local runtime/model is installed, and last observed free RAM was about 0.6 GB.", "nextStep": "Recheck available RAM and choose a small local runtime/model or explicitly authorized provider." },
+    { "id": "voice-output", "name": "Speech output and avatar cues", "status": "PARTIAL", "evidence": "Browser TTS and speech boundary-event cues; no phoneme/viseme lip sync.", "nextStep": "Validate speech timing and select a local voice provider." },
+    { "id": "voice-input", "name": "Offline speech recognition", "status": "BLOCKED", "evidence": "No local recognition runtime/model is installed; browser recognition may send audio to a service.", "nextStep": "Choose and provision a lightweight offline recognizer, then enroll only by explicit user action." },
+    { "id": "windows-integration", "name": "Windows control", "status": "PARTIAL", "evidence": "Read-only CPU, memory and storage snapshot; general OS/file/process actions are disabled.", "nextStep": "Define a narrow allowlist and dry-run plan before any write-capable adapter." },
+    { "id": "android-adb", "name": "Android read-only bridge", "status": "VERIFIED", "evidence": "Selected-target scan/status/device-info passed against TECNO KN4 / Android 16 over USB; identifiers remain server-side.", "nextStep": "Verify the same workflow in the restarted browser UI and test Samsung when connected." },
+    { "id": "android-tunnel", "name": "Android web tunnel", "status": "VERIFIED", "evidence": "Fixed-port ADB reverse mapping was established and verified over the unique USB transport.", "nextStep": "Open the mobile page and complete manual PIN sign-in." },
+    { "id": "mobile-control-centre", "name": "Android mobile web app", "status": "MANUAL", "evidence": "Installable PWA shell; service worker caches static files only; Android Chrome sign-in/install needs hands-on check.", "nextStep": "Verify on the Spark 50 after restarting IPA." },
+    { "id": "device-capabilities", "name": "Device capability manager", "status": "PARTIAL", "evidence": "Separates trust, connection, capability and authorization; Android camera/sensors remain unknown.", "nextStep": "Add trusted capability reports through a legitimate companion/provider." },
+    { "id": "vision-photography", "name": "Vision and photography", "status": "MANUAL", "evidence": "User-started browser preview, local pixel metrics, composition guide and explicit still save; current helper UI needs restart and camera check.", "nextStep": "Verify camera controls, temporary frame cleanup and still save in the browser." },
+    { "id": "game-agent", "name": "Game Agent", "status": "PARTIAL", "evidence": "Readiness preflight only; no screen observer, strategy skill or game input adapter.", "nextStep": "Implement a permitted observation provider before any action adapter." },
+    { "id": "web-research", "name": "Web and Research modes", "status": "BLOCKED", "evidence": "External web access and provider credentials are not configured; no data is sent online.", "nextStep": "Select an authorized provider and define source/citation policy." },
+    { "id": "plugins", "name": "Plugins and skills", "status": "PARTIAL", "evidence": "Bundled declarative registry only; third-party execution/sandbox/update lifecycle is disabled.", "nextStep": "Use isolated worker/process boundaries and signed manifests before enabling external code." },
+    { "id": "mission-troubleshooting", "name": "Mission mode and autonomous troubleshooting", "status": "PLANNED", "evidence": "No durable mission planner/troubleshooting workflow exists; tasks are individual records.", "nextStep": "Implement a checkpointed plan-only workflow with explicit safe-action boundaries." },
+    { "id": "knowledge-graph-context-fusion", "name": "Personal knowledge graph and context fusion", "status": "PLANNED", "evidence": "Current memory is keyed records and is not a relationship graph; screen/location context is not collected.", "nextStep": "Add explicit, provenance-bearing links without automatic sensitive inference." },
+    { "id": "project-zero-usb", "name": "Project Zero USB", "status": "PARTIAL", "evidence": "Release 0.1.0-preview.1 is on the verified SanDisk; 44 SHA-256 entries passed and the USB code passed isolated login, health, shell and feature-registry smoke checks.", "nextStep": "Test the launcher with a manual user start; add encrypted state, removal recovery, hot-switching and second-host validation." },
+    { "id": "recovery-sync-backup", "name": "Recovery, handoff and synchronization", "status": "PARTIAL", "evidence": "Isolated server restart preserves tasks/memory/reminders; no cross-device synchronization or hot-switching exists.", "nextStep": "Define encrypted backup format and conflict-safe handoff protocol." },
+    { "id": "documentation", "name": "Project documentation", "status": "PARTIAL", "evidence": "Technical project book and architecture docs exist; Word/LibreOffice visual rendering is unavailable in this environment.", "nextStep": "Review layout in a document renderer on a machine with Word or LibreOffice." }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "project": "IPA — Ian's Personal Assistant",
+  "level": "IPA Level 4 / Project Zero",
+  "owner": "Ian Morgan Mwende",
+  "checkpointDate": "2026-11-11",
+  "repository": {
+    "baseCommit": "0e7d827",
+    "workingChangesCommitted": false,
+    "projectRebuilt": false
+  },
+  "runtime": {
+    "nodeRequirement": ">=24",
+    "httpHost": "127.0.0.1",
+    "httpPort": 3114,
+    "existingProcessHasNewCode": false,
+    "manualRestartRequired": true,
+    "startupPortConflictHasFriendlyMessage": true
+  },
+  "verification": {
+    "automatedTests": {
+      "command": "npm test",
+      "passed": 45,
+      "failed": 0,
+      "nodeVersion": "24.17.0"
+    },
+    "android": {
+      "model": "TECNO KN4",
+      "androidVersion": "16",
+      "adbEntries": 3,
+      "safeTransportLabels": [
+        "USB",
+        "Wireless",
+        "Wireless"
+      ],
+      "selectedUsbReadOnlyStatus": "passed",
+      "selectedUsbDeviceInfo": "passed",
+      "verifiedAdbReverseTunnel": "linked on port 3114 through USB",
+      "controlCentreUi": "pending server restart and user-side verification",
+      "camera": "not tested in this checkpoint"
+    },
+    "projectBook": {
+      "file": "docs/IPA-Level-4-Project-Book.docx",
+      "structurallyInspected": true,
+      "figures": 6,
+      "visualRender": "unavailable: Word and LibreOffice are not installed"
+    },
+    "projectZero": {
+      "drive": "E: (SanDisk Cruzer Blade, FAT32)",
+      "release": "0.1.0-preview.1",
+      "filesVerified": 44,
+      "packageBytes": 412764,
+      "integrity": "passed",
+      "isolatedUsbCodeSmoke": "login, health, shell, and feature registry passed; temporary local data removed",
+      "launcherOnUsb": "not yet manually launched",
+      "hotSwitch": "not implemented"
+    }
+  },
+  "areas": [
+    {
+      "id": "local-control-centre",
+      "status": "implemented",
+      "evidence": "PIN-authenticated loopback web app; existing UI checks recorded in test plan"
+    },
+    {
+      "id": "identity-and-session-security",
+      "status": "partial",
+      "evidence": "Local PIN, expiring sessions, CSRF, host/origin checks, and rate limiting; no trusted-user or voice identity system"
+    },
+    {
+      "id": "memory",
+      "status": "partial",
+      "evidence": "Local CRUD/search/import/export; sensitive fields encrypted when configured; no semantic retrieval or multi-device sync"
+    },
+    {
+      "id": "tasks-and-automation",
+      "status": "partial",
+      "evidence": "Persistent tasks and one-shot reminders; no background scheduler or OS notification integration"
+    },
+    {
+      "id": "intent-and-context",
+      "status": "partial",
+      "evidence": "Allowlisted deterministic commands and bounded in-process context; no general language model"
+    },
+    {
+      "id": "model-routing",
+      "status": "foundation-only",
+      "evidence": "Privacy-aware routing registry and loopback endpoint probe; no model runtime or model is installed/configured"
+    },
+    {
+      "id": "voice",
+      "status": "partial",
+      "evidence": "Browser speech synthesis; no offline speech recognition, wake word, enrollment, or voice authorization"
+    },
+    {
+      "id": "avatar-and-lipsync",
+      "status": "partial",
+      "evidence": "Browser speech-boundary mouth cues only; no phoneme or viseme timing"
+    },
+    {
+      "id": "windows-integration",
+      "status": "partial",
+      "evidence": "Read-only resource snapshot; no OS actions, file operations, or application control"
+    },
+    {
+      "id": "android-device-bridge",
+      "status": "partial",
+      "evidence": "Read-only ADB picker and selected-target status/device info; live browser flow pending restart"
+    },
+    {
+      "id": "device-capability-manager",
+      "status": "foundation-only",
+      "evidence": "Trust, connection, capability and authorization are separated; Android senses remain unknown"
+    },
+    {
+      "id": "vision",
+      "status": "partial",
+      "evidence": "User-started browser preview and local pixel metrics; no shared Android provider or semantic recognition"
+    },
+    {
+      "id": "photography",
+      "status": "partial",
+      "evidence": "Local light/detail helper, thirds guide, explicit still capture/save; no scene understanding or Android camera controls"
+    },
+    {
+      "id": "game-agent",
+      "status": "foundation-only",
+      "evidence": "Read-only preflight; no game observation, skill, strategy, input or verification adapter"
+    },
+    {
+      "id": "multi-agent",
+      "status": "not-started",
+      "evidence": "No specialized agent execution or task delegation"
+    },
+    {
+      "id": "web-agent",
+      "status": "not-started",
+      "evidence": "External web access is disabled"
+    },
+    {
+      "id": "plugins",
+      "status": "foundation-only",
+      "evidence": "Declarative built-in listing; external execution, sandbox, updates and rollback are absent"
+    },
+    {
+      "id": "android-companion",
+      "status": "not-started",
+      "evidence": "No native Android app or authenticated cross-device handoff"
+    },
+    {
+      "id": "mobile-web-app-shell",
+      "status": "implemented",
+      "evidence": "Installable manifest, static-only service-worker cache, and fixed-port ADB reverse helper; tunnel established; Android browser/sign-in not yet physically checked"
+    },
+    {
+      "id": "cross-device-sync",
+      "status": "not-started",
+      "evidence": "No shared state protocol or sync implementation"
+    },
+    {
+      "id": "project-zero-usb",
+      "status": "partial",
+      "evidence": "Release 0.1.0-preview.1 staged on verified SanDisk; 44-file integrity and isolated login/health/shell/feature checks passed."
+    },
+    {
+      "id": "documentation",
+      "status": "partial",
+      "evidence": "Architecture, milestone, test plan and project book exist; book could not be visually rendered in this environment"
+    }
+  ],
+  "manualGates": [
+    "Manually launch the USB preview once and confirm the printed local URL and first-run PIN behavior.",
+    "Restart the existing laptop IPA process and manually verify the new Android device picker and sign-in in Chrome.",
+    "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
+    "Test on a second compatible host; Node.js 24+ is required.",
+    "Add protected full-state backup/encryption and safe removal recovery before using portable state for personal data."
+  ],
+  "knownConstraints": [
+    "The connected phone has three ADB transport entries; all were reported as TECNO KN4 / Android 16. The new picker labels transports without storing or exposing endpoints.",
+    "Only 0.6 GB of physical RAM was free at the last check, and no local model runtime was installed; running a local model is not currently validated.",
+    "The project is not complete or production-ready."
+  ]
+}

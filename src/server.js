@@ -1,8 +1,9 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createStatusService } = require('./services/status-service');
+const { createStatusService, defaultRunAdb } = require('./services/status-service');
 const { createDeviceInfoService } = require('./services/device-info-service');
+const { createAdbTargetService } = require('./services/adb-target-service');
 const { createMemoryStore } = require('./core/memory-store');
 const { createTaskService } = require('./core/task-service');
 const { createAutomationService } = require('./core/automation-service');
@@ -15,13 +16,17 @@ const { listPlugins } = require('./core/plugin-registry');
 const { getResourceSnapshot } = require('./core/resource-governor');
 const { createIpaCore } = require('./core/ipa-core');
 const { createLocalAuth } = require('./core/local-auth');
+const { createDeviceCapabilityManager } = require('./core/device-capability-manager');
+const { createVisionSessionService } = require('./core/vision-session-service');
+const { createGameAgent } = require('./core/game-agent');
+const featureRegistry = require('../configs/feature-registry.json');
 
 const DEFAULT_PORT = 3114;
 const HOST = '127.0.0.1';
 const PUBLIC_ROOT = path.join(__dirname, '..', 'public');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const MAX_BODY_BYTES = 128 * 1024;
-const contentTypes = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml; charset=utf-8' };
+const contentTypes = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 function sendJson(response, statusCode, body) {
   response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -41,9 +46,33 @@ async function readBody(request) {
   catch { throw Object.assign(new Error('Request body must be valid JSON.'), { statusCode: 400 }); }
 }
 
-function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.join(projectRoot, 'var'), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = process.env.IPA_PIN, runAdb, now } = {}) {
-  const statusService = createStatusService({ ...(runAdb ? { runAdb } : {}), ...(now ? { now } : {}) });
-  const deviceInfoService = createDeviceInfoService({ ...(runAdb ? { runAdb: (args) => runAdb(...args) } : {}), ...(now ? { now } : {}) });
+function describeListenError(error, host, port) {
+  if (error?.code === 'EADDRINUSE') return `IPA is already using http://${host}:${port}. Keep using the open IPA window, or stop the existing IPA process before starting another.`;
+  return `IPA could not start: ${error?.message || 'unknown server error'}`;
+}
+
+function listenApplication(application, { host = HOST, port = DEFAULT_PORT, onError = () => {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const handleStartError = (error) => {
+      application.server.removeListener('listening', handleListening);
+      onError(error);
+      reject(error);
+    };
+    const handleListening = () => {
+      application.server.removeListener('error', handleStartError);
+      application.server.on('error', onError);
+      resolve();
+    };
+    application.server.once('error', handleStartError);
+    application.server.once('listening', handleListening);
+    application.server.listen(port, host);
+  });
+}
+
+function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.resolve(process.env.IPA_DATA_DIR || path.join(projectRoot, 'var')), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = process.env.IPA_PIN, runAdb, now } = {}) {
+  const adbTargetService = createAdbTargetService({ runAdb: runAdb ? (args) => runAdb(...args) : defaultRunAdb, ...(now ? { now } : {}) });
+  const statusService = createStatusService({ runAdb: () => adbTargetService.run(['get-state']), ...(now ? { now } : {}) });
+  const deviceInfoService = createDeviceInfoService({ runAdb: (args) => adbTargetService.run(args), ...(now ? { now } : {}) });
   const eventBus = createEventBus({ ...(now ? { now } : {}) });
   const auditLog = createAuditLog({ filePath: path.join(dataRoot, 'logs', 'audit.jsonl') });
   const auth = createLocalAuth({ filePath: path.join(dataRoot, 'state', 'auth.json'), ...(authPin ? { configuredPin: authPin } : {}), ...(now ? { now: () => now().getTime() } : {}) });
@@ -54,7 +83,10 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const modelRouter = createModelRouter();
   const knowledgeBase = createKnowledgeBase();
   const resourceReader = () => getResourceSnapshot({ projectRoot });
-  const core = createIpaCore({ statusService, deviceInfoService, memoryStore, taskService, resourceReader, eventBus, auditLog });
+  const deviceCapabilityManager = createDeviceCapabilityManager({ ...(now ? { now } : {}) });
+  const visionSessionService = createVisionSessionService({ capabilityManager: deviceCapabilityManager, ...(now ? { now } : {}) });
+  const gameAgent = createGameAgent({ capabilityManager: deviceCapabilityManager, visionSessionService, resourceReader });
+  const core = createIpaCore({ statusService, deviceInfoService, adbTargetService, memoryStore, taskService, resourceReader, eventBus, auditLog });
 
   async function serveStatic(pathname, response) {
     const decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
@@ -117,8 +149,23 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         const [resources, tasks, reminders, recentEvents, recentAudit, models, status] = await Promise.all([resourceReader(), taskService.list(), automationService.list(), Promise.resolve(eventBus.list().slice(0, 12)), auditLog.list(20), Promise.resolve(modelRouter.list()), Promise.resolve(statusService.initialStatus())]);
         sendJson(response, 200, { status, resources, tasks, reminders, events: recentEvents, audit: recentAudit, models, capabilities: permissionPolicy.list() }); return;
       }
-      if (request.method === 'GET' && pathname === '/api/status') { permissionPolicy.assert('status.read'); sendJson(response, 200, await statusService.checkDevice()); return; }
-      if (request.method === 'GET' && pathname === '/api/device-info') { permissionPolicy.assert('device.info.read'); sendJson(response, 200, await deviceInfoService.checkDeviceInfo()); return; }
+      if (request.method === 'GET' && pathname === '/api/status') { permissionPolicy.assert('status.read'); if (!adbTargetService.selection()) { sendJson(response, 409, { error: 'First choose your phone using Find connected devices.' }); return; } sendJson(response, 200, await statusService.checkDevice()); return; }
+      if (request.method === 'GET' && pathname === '/api/adb/devices') {
+        permissionPolicy.assert('device.info.read');
+        const previous = adbTargetService.selection();
+        const devices = await adbTargetService.discover();
+        const selection = adbTargetService.selection();
+        if (selection) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] });
+        else if (previous) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'offline', capabilities: [] });
+        sendJson(response, 200, { devices, selection }); return;
+      }
+      if (request.method === 'GET' && pathname === '/api/adb/selection') { permissionPolicy.assert('device.info.read'); sendJson(response, 200, { selection: adbTargetService.selection() }); return; }
+      if (request.method === 'POST' && pathname === '/api/adb/select') { permissionPolicy.assert('device.info.read'); const { id } = await readBody(request); const selection = adbTargetService.select(id); deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] }); sendJson(response, 200, { selection }); return; }
+      if (request.method === 'GET' && pathname === '/api/device-capabilities') { permissionPolicy.assert('device.capabilities.read'); sendJson(response, 200, { devices: deviceCapabilityManager.list(), selection: 'Only trusted, online devices with reported and authorized capabilities can be selected.' }); return; }
+      if (request.method === 'GET' && pathname === '/api/vision') { permissionPolicy.assert('vision.status.read'); sendJson(response, 200, { ...visionSessionService.status(), sessions: await visionSessionService.list() }); return; }
+      if (request.method === 'GET' && pathname === '/api/game-agent') { permissionPolicy.assert('game.status.read'); sendJson(response, 200, gameAgent.status()); return; }
+      if (request.method === 'GET' && pathname === '/api/features') { permissionPolicy.assert('features.status.read'); sendJson(response, 200, featureRegistry); return; }
+      if (request.method === 'GET' && pathname === '/api/device-info') { permissionPolicy.assert('device.info.read'); if (!adbTargetService.selection()) { sendJson(response, 409, { error: 'First choose your phone using Find connected devices.' }); return; } sendJson(response, 200, await deviceInfoService.checkDeviceInfo()); return; }
       if (request.method === 'GET' && pathname === '/api/resources') { sendJson(response, 200, await resourceReader()); return; }
       if (request.method === 'GET' && pathname === '/api/capabilities') { sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
       if (request.method === 'GET' && pathname === '/api/events') { sendJson(response, 200, { events: eventBus.list(), audit: await auditLog.list(100) }); return; }
@@ -168,18 +215,27 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, memoryStore, taskService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, memoryStore, taskService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
 }
 
 if (require.main === module) {
   const port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) { console.error('IPA_PORT must be a valid port from 1024 to 65535.'); process.exit(1); }
   const application = createApplication({ port });
-  if (application.auth.firstRunPin) console.log(`IPA first-run access PIN (keep it private): ${application.auth.firstRunPin}`);
-  application.server.listen(port, HOST, () => console.log(`IPA Control Centre is available at http://${HOST}:${port}`));
+  listenApplication(application, {
+    host: HOST,
+    port,
+    onError: (error) => {
+      console.error(describeListenError(error, HOST, port));
+      process.exit(1);
+    },
+  }).then(() => {
+    if (application.auth.firstRunPin) console.log(`IPA first-run access PIN (keep it private): ${application.auth.firstRunPin}`);
+    console.log(`IPA Control Centre is available at http://${HOST}:${port}`);
+  });
   const stop = () => application.server.close(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
 
-module.exports = { createApplication, readBody };
+module.exports = { createApplication, describeListenError, listenApplication, readBody };

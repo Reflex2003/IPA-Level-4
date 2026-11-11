@@ -3,6 +3,8 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let csrfToken = '';
 let conversationId = `browser-${crypto.randomUUID()}`;
 let cameraStream = null;
+let capturedPhotoBlob = null;
+let capturedPhotoUrl = null;
 let avatarUtterance = null;
 let lastDueReminderCheck = 0;
 
@@ -86,7 +88,7 @@ async function loadView(name) {
   if (name === 'plugins') await loadPlugins();
   if (name === 'security') await loadCapabilities();
   if (name === 'diagnostics') await loadDiagnostics();
-  if (name === 'project-zero') loadProjectZeroGates();
+  if (name === 'project-zero') await loadProjectZeroGates();
   if (name === 'devices') await loadDeviceBasics();
 }
 
@@ -290,21 +292,59 @@ async function loadDiagnostics() {
   events.audit.forEach((item) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', item.message), make('p', 'tiny muted', `${item.type} · ${formatTime(item.at)}`)); audit.append(card); });
 }
 
-function loadProjectZeroGates() {
-  const gates = [
-    ['Laptop local dashboard', 'pass', 'Available in this workspace; currently bound to loopback only.'],
-    ['Core tests', 'pending', 'Automated suite will be run before the handoff.'],
-    ['Android read-only', 'pending', 'Needs an explicit user-triggered ADB check.'],
-    ['Laptop + Android stability', 'pending', 'Requires real-device checks across both Android phones.'],
-    ['USB packaging', 'pending', 'Final phase; deliberately not prepared yet.'],
-  ];
-  const root = $('#project-zero-gates'); root.replaceChildren();
-  gates.forEach(([name, state, detail]) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', name), make('span', `state-pill state-pill--${state}`, state), make('p', 'muted', detail)); root.append(card); });
+async function loadProjectZeroGates() {
+  const data = await api('/api/features');
+  const root = $('#project-zero-gates'); root.replaceChildren(); root.classList.remove('empty-state');
+  const tone = { VERIFIED: 'green', IMPLEMENTED: 'green', PARTIAL: 'amber', MANUAL: 'amber', BLOCKED: 'amber', PLANNED: 'amber' };
+  data.features.forEach((feature) => {
+    const card = make('article', 'record-card');
+    const heading = make('div', 'record-heading');
+    heading.append(make('strong', '', feature.name), make('span', `pill pill--${tone[feature.status] || 'amber'}`, feature.status));
+    card.append(heading, make('p', 'muted', feature.evidence));
+    if (feature.nextStep) card.append(make('p', 'tiny muted', `Next: ${feature.nextStep}`));
+    root.append(card);
+  });
 }
 
 async function loadDeviceBasics() {
   const { node, uptimeSeconds } = await api('/api/health');
   $('#laptop-details').replaceChildren(make('p', '', `Platform: ${navigator.platform || 'Windows'}`), make('p', '', `Node.js: ${node}`), make('p', '', `IPA uptime: ${Math.floor(uptimeSeconds / 60)} minutes`));
+  const { selection } = await api('/api/adb/selection');
+  renderAdbSelection(selection);
+}
+
+function renderAdbSelection(selection) {
+  const status = $('#adb-selection-status');
+  const selected = Boolean(selection);
+  status.textContent = selected ? `Selected: ${selection.label || selection.model || 'Android phone'}${selection.androidVersion ? ` · Android ${selection.androidVersion}` : ''}` : 'No phone selected yet.';
+  $('#check-device').disabled = !selected;
+  $('#check-device-info').disabled = !selected;
+}
+
+$('#scan-adb-devices').addEventListener('click', async (event) => {
+  const button = event.currentTarget; button.disabled = true; button.textContent = 'Scanning…';
+  try { await loadAdbDevices(); }
+  catch (error) { showNotice(error.message, 'error'); }
+  finally { button.disabled = false; button.textContent = 'Find connected devices'; }
+});
+
+async function loadAdbDevices() {
+  const { devices, selection } = await api('/api/adb/devices');
+  renderAdbSelection(selection);
+  const root = $('#adb-device-list'); root.replaceChildren();
+  devices.forEach((device, index) => {
+    const card = make('article', 'record-card');
+    card.append(make('strong', '', device.label || device.model || `Android device ${index + 1}`));
+    card.append(make('p', 'muted', device.androidVersion ? `Android ${device.androidVersion} · ${device.state}` : `Connection: ${device.state}`));
+    const choose = make('button', device.selected ? 'button button--quiet' : 'button button--primary', device.selected ? 'Selected' : 'Select this phone');
+    choose.type = 'button'; choose.disabled = device.state !== 'device' || device.selected;
+    choose.addEventListener('click', async () => {
+      try { const result = await api('/api/adb/select', { method: 'POST', body: { id: device.id } }); renderAdbSelection(result.selection); await loadAdbDevices(); }
+      catch (error) { showNotice(error.message, 'error'); }
+    });
+    card.append(choose); root.append(card);
+  });
+  if (!devices.length) root.append(make('p', 'empty-state', 'No Android devices found. Check that ADB debugging is on, then scan again.'));
 }
 
 $('#check-device').addEventListener('click', async (event) => {
@@ -331,12 +371,102 @@ $('#knowledge-search').addEventListener('input', () => { clearTimeout(loadKnowle
 
 $('#start-camera').addEventListener('click', async () => {
   if (!navigator.mediaDevices?.getUserMedia) { $('#camera-status').textContent = 'This browser does not provide a camera preview API.'; return; }
+  $('#start-camera').disabled = true;
+  $('#camera-status').textContent = 'Waiting for camera permission…';
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-    $('#camera-video').srcObject = cameraStream; $('#camera-video').hidden = false; $('#start-camera').disabled = true; $('#stop-camera').disabled = false; $('#camera-status').textContent = 'Camera preview is on. Nothing is recorded or uploaded.';
-  } catch (error) { $('#camera-status').textContent = `Camera stayed off: ${error.name === 'NotAllowedError' ? 'permission was not granted.' : 'the device could not start it.'}`; }
+    $('#camera-video').srcObject = cameraStream; $('#camera-video').hidden = false; $('#camera-grid').hidden = false; $('#camera-stage-note').hidden = true;
+    $('#stop-camera').disabled = false; $('#analyze-frame').disabled = false; $('#capture-still').disabled = false;
+    $('#camera-status').textContent = 'Camera preview is on. IPA does not record or upload it.';
+    await showCameraCapabilities();
+  } catch (error) { cameraStream = null; $('#start-camera').disabled = false; $('#camera-status').textContent = `Camera stayed off: ${error.name === 'NotAllowedError' ? 'permission was not granted.' : 'the device could not start it.'}`; }
 });
-function stopCamera() { cameraStream?.getTracks().forEach((track) => track.stop()); cameraStream = null; $('#camera-video').srcObject = null; $('#camera-video').hidden = true; $('#start-camera').disabled = false; $('#stop-camera').disabled = true; $('#camera-status').textContent = 'Camera is off.'; }
+
+function cameraValue(value) {
+  if (Array.isArray(value)) return value.join(', ');
+  if (value && typeof value === 'object') return `${value.min ?? '?'}–${value.max ?? '?'}`;
+  return String(value);
+}
+
+async function showCameraCapabilities() {
+  const root = $('#camera-capabilities'); root.replaceChildren();
+  const track = cameraStream?.getVideoTracks()[0];
+  if (!track) return;
+  const settings = track.getSettings?.() || {};
+  let reported = {};
+  try { reported = track.getCapabilities?.() || {}; } catch { /* capability query is optional */ }
+  const rows = [];
+  const inputs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  const cameraCount = inputs.filter((item) => item.kind === 'videoinput').length;
+  rows.push(`Browser reports ${cameraCount || 'an unknown number of'} camera input(s).`);
+  if (settings.width && settings.height) rows.push(`Active frame: ${settings.width} × ${settings.height} pixels.`);
+  if (settings.frameRate) rows.push(`Active frame rate: ${settings.frameRate}.`);
+  if (settings.facingMode) rows.push(`Facing mode reported: ${cameraValue(settings.facingMode)}.`);
+  const controls = ['zoom', 'focusMode', 'exposureMode', 'whiteBalanceMode', 'torch'].filter((key) => reported[key] !== undefined);
+  if (controls.length) rows.push(`Controls reported by browser: ${controls.map((key) => `${key} (${cameraValue(reported[key])})`).join('; ')}.`);
+  else rows.push('No manual camera controls were reported by this browser.');
+  rows.forEach((text) => root.append(make('p', 'camera-capability', text)));
+}
+
+function drawCameraFrame(maxDimension = 960) {
+  const video = $('#camera-video');
+  if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) throw new Error('Wait until the camera preview is ready, then try again.');
+  const scale = Math.min(1, maxDimension / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return { canvas, context };
+}
+
+$('#analyze-frame').addEventListener('click', () => {
+  try {
+    const { canvas, context } = drawCameraFrame();
+    const report = window.IPAVisionMetrics.analyzeImageData(context.getImageData(0, 0, canvas.width, canvas.height));
+    const root = $('#camera-analysis'); root.replaceChildren();
+    root.append(make('p', '', `Frame ${report.width} × ${report.height} · light ${report.brightness}/255 · contrast ${report.contrast}/255 · very dark ${report.veryDarkPercent}% · clipped highlights ${report.clippedHighlightPercent}%.`));
+    report.notes.forEach((note) => root.append(make('p', '', note)));
+    root.append(make('p', 'tiny muted', report.limitations));
+  } catch (error) { $('#camera-analysis').textContent = error.message; }
+});
+
+$('#capture-still').addEventListener('click', async () => {
+  try {
+    const { canvas } = drawCameraFrame(1920);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) throw new Error('The browser could not make a still image.');
+    if (capturedPhotoUrl) URL.revokeObjectURL(capturedPhotoUrl);
+    capturedPhotoBlob = blob; capturedPhotoUrl = URL.createObjectURL(blob);
+    $('#photo-review').src = capturedPhotoUrl; $('#photo-review').hidden = false; $('#save-still').disabled = false;
+    $('#photo-review-status').textContent = 'Temporary photo is held in this page only. It has not been saved or uploaded.';
+  } catch (error) { $('#photo-review-status').textContent = error.message; }
+});
+
+$('#save-still').addEventListener('click', () => {
+  if (!capturedPhotoBlob) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(capturedPhotoBlob);
+  link.download = `ipa-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  $('#photo-review-status').textContent = 'Photo saved to your browser’s normal download location.';
+});
+
+function clearCapturedPhoto() {
+  if (capturedPhotoUrl) URL.revokeObjectURL(capturedPhotoUrl);
+  capturedPhotoBlob = null; capturedPhotoUrl = null;
+  $('#photo-review').removeAttribute('src'); $('#photo-review').hidden = true; $('#save-still').disabled = true;
+  $('#photo-review-status').textContent = 'Temporary photo cleared.';
+}
+
+function stopCamera() {
+  cameraStream?.getTracks().forEach((track) => track.stop()); cameraStream = null;
+  $('#camera-video').srcObject = null; $('#camera-video').hidden = true; $('#camera-grid').hidden = true; $('#camera-stage-note').hidden = false;
+  $('#start-camera').disabled = false; $('#stop-camera').disabled = true; $('#analyze-frame').disabled = true; $('#capture-still').disabled = true;
+  $('#camera-status').textContent = 'Camera is off.'; $('#camera-capabilities').replaceChildren(make('p', '', 'Camera details appear after you start the preview.'));
+  $('#camera-analysis').textContent = 'No frame checked.'; clearCapturedPhoto();
+}
 $('#stop-camera').addEventListener('click', stopCamera);
 window.addEventListener('pagehide', stopCamera);
 
@@ -377,3 +507,7 @@ updateClock(); setInterval(updateClock, 30000); setInterval(() => pollReminders(
     $$('.nav-item').forEach((button) => { button.disabled = true; });
   }
 })();
+
+if ('serviceWorker' in navigator && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(() => {});
+}

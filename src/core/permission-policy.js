@@ -1,6 +1,10 @@
 const CAPABILITIES = Object.freeze({
   'status.read': { risk: 'low', enabled: true },
   'device.info.read': { risk: 'low', enabled: true },
+  'device.capabilities.read': { risk: 'low', enabled: true },
+  'vision.status.read': { risk: 'low', enabled: true },
+  'game.status.read': { risk: 'low', enabled: true },
+  'features.status.read': { risk: 'low', enabled: true },
   'memory.read': { risk: 'medium', enabled: true },
   'memory.write': { risk: 'medium', enabled: true },
   'task.read': { risk: 'low', enabled: true },

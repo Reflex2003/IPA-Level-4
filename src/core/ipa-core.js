@@ -1,13 +1,17 @@
 const { understandCommand, SAFE_HELP } = require('./intent-parser');
 
-function createIpaCore({ statusService, deviceInfoService, memoryStore, taskService, resourceReader, eventBus, auditLog }) {
+function createIpaCore({ statusService, deviceInfoService, adbTargetService, memoryStore, taskService, resourceReader, eventBus, auditLog }) {
   const conversationByBrowser = new Map();
 
   async function execute(step) {
     switch (step.intent) {
       case 'help': return { answer: SAFE_HELP };
-      case 'status': return { answer: 'Status check requested. I will check the Android connection now.', result: await statusService.checkDevice() };
-      case 'device-info': return { answer: 'Read-only phone overview requested.', result: await deviceInfoService.checkDeviceInfo() };
+      case 'status':
+        if (!adbTargetService?.selection()) return { answer: 'First choose your phone using Find connected devices. I did not contact Android.' };
+        return { answer: 'Status check requested. I will check the selected Android connection now.', result: await statusService.checkDevice() };
+      case 'device-info':
+        if (!adbTargetService?.selection()) return { answer: 'First choose your phone using Find connected devices. I did not contact Android.' };
+        return { answer: 'Read-only overview of the selected phone requested.', result: await deviceInfoService.checkDeviceInfo() };
       case 'resources': return { answer: 'Current laptop resource snapshot.', result: await resourceReader() };
       case 'remember': {
         const entry = await memoryStore.create({ category: 'fact', ...step.args });

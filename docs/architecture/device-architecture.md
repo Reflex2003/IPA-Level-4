@@ -397,4 +397,14 @@ The physical devices have been assigned initial responsibilities.
 
 Detailed communication protocols, authentication mechanisms, and
 implementation-specific integrations will be documented separately.
+
+## Device senses implementation checkpoint — 2026-11-11
+
+The code now has an in-memory capability profile manager. Capability support, connection state, device trust, and permission state are represented separately. A capability is selectable only after a trusted online profile reports support and the relevant permission is granted (or not required). The laptop resource capability is based on the local runtime. The Android node remains unverified with unknown capabilities; ADB visibility is not treated as device trust or camera/screen discovery.
+
+Vision sessions are defined behind injected providers, require an explicit user authorization flag, have a purpose and expiry, stop the provider on end/expiry, and retain no images by default. No provider is connected to that server-side session service yet. The browser preview now has a separate local photo helper that reads only browser-reported settings and frame metrics after user clicks; temporary stills are cleared when the camera stops.
+
+The Game Agent foundation performs preflight only. It will not claim a game mode is usable without the required trusted device, screen observation, game skill, resource availability, strategy, input, and verification adapters. No Android input or game control is implemented. Advanced photography analysis and multi-device capability selection remain planned.
+
+The Devices page now has a user-triggered ADB scan and phone selector. It displays model/version and an opaque temporary choice, never the raw ADB serial or wireless endpoint. The selected target is held in memory until IPA restarts; it is not saved to files or logs. Selecting a target records the Android node as connected but still unverified, and does not infer camera, microphone, screen, or input support.
 ```

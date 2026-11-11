@@ -5,7 +5,9 @@
   "description": "IPA Level 4 local-first assistant Control Centre",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "android:link": "node tools/android-link.js link",
+    "android:unlink": "node tools/android-link.js unlink"
   },
   "engines": {
     "node": ">=24"

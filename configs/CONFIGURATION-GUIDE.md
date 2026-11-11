@@ -11,6 +11,7 @@ Configuration is read from process environment variables. Secrets and device-spe
 | Runtime | `IPA_PORT` | Defaults to loopback port 3114 |
 | Device | `IPA_ADB_PATH` | Optional local path to ADB; never logs its output raw |
 | Security | `IPA_PIN` | Optional 8–64 character local PIN override |
+| Storage | `IPA_DATA_DIR` | Optional directory for local authentication, user state, and logs |
 | Security | `IPA_MEMORY_PASSPHRASE` | Optional key material for protected memory; never log or commit |
 | Models | `IPA_LOCAL_MODEL_URL` | Optional loopback endpoint only; no model is configured by default |
 

@@ -14,8 +14,8 @@ function getAdbExecutable() {
   return 'adb';
 }
 
-async function defaultRunAdb() {
-  return execFileAsync(getAdbExecutable(), ['get-state'], {
+async function defaultRunAdb(args = ['get-state']) {
+  return execFileAsync(getAdbExecutable(), args, {
     timeout: 5000,
     windowsHide: true,
   });
@@ -93,4 +93,4 @@ function createStatusService({ runAdb = defaultRunAdb, now = () => new Date() } 
   return { initialStatus, checkDevice };
 }
 
-module.exports = { createStatusService, getAdbExecutable };
+module.exports = { createStatusService, getAdbExecutable, defaultRunAdb };

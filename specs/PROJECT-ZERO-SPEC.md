@@ -1,6 +1,8 @@
 # Project Zero specification: Local Status Dashboard
 
-**Status:** Approved for design. Application implementation still requires separate, explicit authorization.
+**Status:** Original read-only dashboard baseline approved. The owner explicitly authorized Project Zero packaging and implementation in the 2026-11-11 master prompt.
+
+This specification remains the acceptance baseline for the original status dashboard. The later portable release and Control Centre scope are additive; the read-only device and privacy restrictions below still apply.
 
 ## User story
 

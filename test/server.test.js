@@ -5,7 +5,30 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
-const { createApplication } = require('../src/server');
+const { createApplication, describeListenError, listenApplication } = require('../src/server');
+
+test('port conflict startup message explains that an IPA instance is already running', async () => {
+  const port = await freePort();
+  const firstDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'ipa-listen-first-'));
+  const secondDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'ipa-listen-second-'));
+  const first = createApplication({ port, dataRoot: firstDirectory, projectRoot: path.resolve(__dirname, '..'), authPin: 'test-only-first-pin' });
+  const second = createApplication({ port, dataRoot: secondDirectory, projectRoot: path.resolve(__dirname, '..'), authPin: 'test-only-second-pin' });
+  try {
+    await listenApplication(first, { port });
+    await assert.rejects(listenApplication(second, { port }), (error) => {
+      const message = describeListenError(error, '127.0.0.1', port);
+      assert.match(message, new RegExp(`already using http://127\\.0\\.0\\.1:${port}`));
+      assert.match(message, /stop the existing IPA process/);
+      return true;
+    });
+    assert.equal(second.server.listening, false);
+  } finally {
+    if (first.server.listening) await new Promise((resolve) => first.server.close(resolve));
+    if (second.server.listening) await new Promise((resolve) => second.server.close(resolve));
+    await fs.rm(firstDirectory, { recursive: true, force: true });
+    await fs.rm(secondDirectory, { recursive: true, force: true });
+  }
+});
 
 async function freePort() {
   const probe = net.createServer();
@@ -27,8 +50,9 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     memoryPassphrase: 'test-only-memory-key',
     runAdb: async (...args) => {
       calls.push(args);
-      if (args.length === 0) return { stdout: 'device\n' };
+      if (args[0] === 'devices') return { stdout: 'List of devices attached\nprivate-target:46281 device\n' };
       const command = args.join(' ');
+      if (command.includes('get-state')) return { stdout: 'device\n' };
       if (command.includes('ro.product.model')) return { stdout: 'Mock Android\n' };
       if (command.includes('ro.build.version.release')) return { stdout: '16\n' };
       return { stdout: 'Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/mock 100000 50000 50000 50% /data\n' };
@@ -45,6 +69,19 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     assert.equal(signIn.status, 200);
     const session = await signIn.json();
     const cookie = signIn.headers.get('set-cookie').split(';', 1)[0];
+
+    const capabilityResponse = await fetch(`${base}/api/device-capabilities`, { headers: { Cookie: cookie } });
+    assert.equal(capabilityResponse.status, 200);
+    const capabilityData = await capabilityResponse.json();
+    assert.equal(capabilityData.devices.find((device) => device.id === 'android-node').capabilities.find((item) => item.id === 'vision.camera').state, 'unknown');
+    const visionResponse = await fetch(`${base}/api/vision`, { headers: { Cookie: cookie } });
+    assert.equal((await visionResponse.json()).state, 'unavailable');
+    const gameResponse = await fetch(`${base}/api/game-agent`, { headers: { Cookie: cookie } });
+    assert.equal((await gameResponse.json()).state, 'foundation-only');
+    const featureResponse = await fetch(`${base}/api/features`, { headers: { Cookie: cookie } });
+    assert.equal(featureResponse.status, 200);
+    assert.ok((await featureResponse.json()).features.some((feature) => feature.id === 'project-zero-usb'));
+    assert.equal(calls.length, 0, 'capability/vision/game/feature status does not contact Android');
 
     const denied = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'No CSRF token' }) });
     assert.equal(denied.status, 403);
@@ -67,15 +104,36 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     const traversal = await fetch(`${base}/%2e%2e%2fpackage.json`);
     assert.equal(traversal.status, 403);
 
+    const unselectedStatus = await fetch(`${base}/api/status`, { headers: { Cookie: cookie } });
+    assert.equal(unselectedStatus.status, 409);
+    assert.equal(calls.length, 0, 'a device check is not run before the user chooses a target');
+    const chatStatus = await fetch(`${base}/api/chat`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'check status' }) });
+    assert.equal(chatStatus.status, 200);
+    assert.match((await chatStatus.json()).results[0].answer, /First choose your phone/);
+    assert.equal(calls.length, 0, 'chat commands also require a selected phone before contacting Android');
+
+    const scan = await fetch(`${base}/api/adb/devices`, { headers: { Cookie: cookie } });
+    assert.equal(scan.status, 200);
+    const scanData = await scan.json();
+    assert.equal(scanData.devices[0].model, 'Mock Android');
+    assert.equal(JSON.stringify(scanData).includes('private-target'), false, 'raw ADB endpoint is not sent to the browser');
+    const selected = await fetch(`${base}/api/adb/select`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: scanData.devices[0].id }) });
+    assert.equal(selected.status, 200);
+
     const status = await fetch(`${base}/api/status`, { headers: { Cookie: cookie } });
     assert.equal(status.status, 200);
     assert.equal((await status.json()).androidNode.state, 'available');
-    assert.equal(calls.length, 1);
+    const deviceInfo = await fetch(`${base}/api/device-info`, { headers: { Cookie: cookie } });
+    assert.equal((await deviceInfo.json()).androidNode.model, 'Mock Android');
+    assert.equal(calls.length, 7);
 
     const headers = await fetch(base);
     assert.equal(headers.status, 200);
     assert.match(headers.headers.get('content-security-policy'), /default-src 'self'/);
     assert.match(await headers.text(), /IPA — Control Centre/);
+    const manifest = await fetch(`${base}/manifest.webmanifest`);
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type'), /application\/manifest\+json/);
   } finally {
     await new Promise((resolve) => app.server.close(resolve));
     await fs.rm(directory, { recursive: true, force: true });
