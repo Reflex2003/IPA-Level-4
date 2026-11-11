@@ -89,6 +89,7 @@ async function loadView(name) {
   if (name === 'plugins') await loadPlugins();
   if (name === 'security') await loadCapabilities();
   if (name === 'diagnostics') await loadDiagnostics();
+  if (name === 'resource-manager') await loadStorageRoots();
   if (name === 'project-zero') await loadProjectZeroGates();
   if (name === 'devices') await loadDeviceBasics();
 }
@@ -318,6 +319,61 @@ async function loadDiagnostics() {
   if (!events.audit.length) audit.textContent = 'No audit entries yet.';
   events.audit.forEach((item) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', item.message), make('p', 'tiny muted', `${item.type} · ${formatTime(item.at)}`)); audit.append(card); });
 }
+
+function detailLine(label, value) { return make('p', 'detail-line', `${label}: ${value ?? 'Unavailable'}`); }
+function renderResourceSnapshot(data) {
+  const root = $('#resource-summary'); root.replaceChildren();
+  const host = data.host; const res = host.resources;
+  root.append(detailLine('CPU', `${res.cpuPercent ?? '—'}% · ${res.cpu?.logicalCores ?? '—'} logical cores`), detailLine('Memory', `${res.memory.usedPercent ?? '—'}% used · ${bytes(res.memory.availableBytes)} available of ${bytes(res.memory.totalBytes)}`));
+  root.append(detailLine('GPU', host.gpus?.[0]?.usageStatus || res.gpu?.status || 'Unavailable'), detailLine('Thermal', res.thermal?.status || 'Unavailable'));
+  (res.cpu?.cores || []).forEach((core) => root.append(detailLine(`CPU core ${core.index}`, `${core.percent ?? '—'}% · ${core.frequencyMHz ? `${core.frequencyMHz} MHz` : core.frequencyStatus}`)));
+  (host.gpus || []).forEach((gpu) => root.append(detailLine('GPU hardware', `${gpu.name || 'Unknown device'} · ${bytes(gpu.memoryBytes)} memory · usage ${gpu.usagePercent ?? 'not measured'}%`)));
+  root.append(detailLine('Network rate', res.network?.status || 'not measured'));
+  (host.drives || []).forEach((drive) => root.append(detailLine(`Drive ${drive.name || ''}`, `${drive.usedPercent ?? '—'}% used · ${bytes(drive.freeBytes)} free of ${bytes(drive.totalBytes)}`)));
+  (host.batteries || []).forEach((battery) => root.append(detailLine('Battery', `${battery.percentage ?? battery.chargePercent ?? '—'}% · ${battery.chargingState ?? battery.status ?? 'state unavailable'} · ${battery.temperatureC ?? '—'}°C · ${battery.voltageMv ?? '—'} mV · capacity ${battery.capacityMwh ?? 'unknown'} mWh`)));
+  const processes = $('#process-list'); processes.replaceChildren(); processes.classList.toggle('empty-state', !host.processes.items.length);
+  if (!host.processes.items.length) processes.textContent = host.processes.note || 'Process inventory is unavailable.';
+  host.processes.items.forEach((item) => { const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('strong', '', item.name), make('span', 'state-pill state-pill--warning', item.classification)); card.append(heading, make('p', 'muted', `PID ${item.pid ?? '—'} · CPU ${item.cpuPercent ?? 'warming up'}% · RAM ${bytes(item.memoryBytes)} · Stop action ${item.stopAction}`)); processes.append(card); });
+}
+
+async function refreshResourceManager() { const data = await api('/api/resource-manager'); renderResourceSnapshot(data); }
+async function loadStorageRoots() {
+  const data = await api('/api/resource-manager/storage-roots'); const select = $('#storage-root-select'); select.replaceChildren();
+  data.folders.forEach((root) => { const option = make('option', '', root.name); option.value = root.path; select.append(option); });
+  if (!data.folders.length) { select.append(make('option', '', 'No approved folders available')); select.value = ''; }
+}
+let activeStoragePath = '';
+async function openStorage(pathValue = $('#storage-root-select').value) {
+  if (!pathValue) return;
+  activeStoragePath = pathValue; const params = new URLSearchParams({ path: pathValue }); const result = await api(`/api/resource-manager/storage?${params}`);
+  const root = $('#storage-list'); root.replaceChildren(); root.classList.toggle('empty-state', !result.entries.length);
+  const parent = make('button', 'text-button', '← Approved root'); parent.type = 'button'; parent.addEventListener('click', () => openStorage($('#storage-root-select').value).catch((error) => showNotice(error.message, 'error'))); root.append(parent);
+  root.append(make('p', 'tiny muted', `${result.root.name} · ${result.entries.length} entries shown · metadata only`));
+  result.entries.forEach((entry) => { const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('strong', '', `${entry.type === 'folder' ? '📁 ' : ''}${entry.name}`), make('span', 'state-pill state-pill--warning', entry.type)); card.append(heading, make('p', 'tiny muted', `${entry.type === 'file' ? bytes(entry.sizeBytes) : ''}${entry.modifiedAt ? ` · ${formatTime(entry.modifiedAt)}` : ''}`)); if (entry.canNavigate) { const button = make('button', 'text-button', 'Open'); button.type = 'button'; button.addEventListener('click', () => openStorage(entry.path).catch((error) => showNotice(error.message, 'error'))); card.append(button); } root.append(card); });
+}
+async function scanStorage(mode) {
+  if (!activeStoragePath) { showNotice('Open an approved folder first.', 'error'); return; }
+  const params = new URLSearchParams({ path: activeStoragePath }); const result = await api(`/api/resource-manager/${mode === 'large' ? 'large-files' : 'duplicates'}?${params}`); const root = $('#storage-list'); root.replaceChildren();
+  root.append(make('p', 'muted', `${result.scannedFiles} files scanned · ${result.limited ? 'scan reached a safety limit' : 'scan completed'} · no files changed`));
+  const items = mode === 'large' ? result.largeFiles.map((item) => ({ label: item.name, detail: bytes(item.sizeBytes) })) : result.duplicateGroups.flatMap((group) => group.duplicates.map((item) => ({ label: item.name, detail: `Exact match · ${bytes(item.sizeBytes)}` })));
+  if (!items.length) root.append(make('p', 'empty-state', mode === 'large' ? 'No files over 100 MB found.' : 'No exact duplicates found within scan limits.'));
+  items.forEach((item) => root.append(make('p', 'detail-line', `${item.label} · ${item.detail}`)));
+  root.append(make('p', 'tiny muted', result.note));
+}
+async function checkAndroidResources() {
+  const result = await api('/api/resource-manager/android'); const root = $('#android-resource-summary'); root.replaceChildren();
+  root.append(detailLine('Phone', result.label), detailLine('Memory', `${result.memory.usedPercent ?? '—'}% used · ${bytes(result.memory.availableBytes)} available of ${bytes(result.memory.totalBytes)}`), detailLine('Storage', `${result.storage.usedPercent ?? '—'}% used · ${bytes(result.storage.freeBytes)} free of ${bytes(result.storage.totalBytes)}`), detailLine('Battery', `${result.battery.percentage ?? '—'}% · ${result.battery.chargingState ?? 'state unavailable'} · ${result.battery.temperatureC ?? '—'}°C`), make('p', 'tiny muted', result.detail || result.battery.note || 'Phone data depends on Android permissions.'));
+}
+async function loadSystemDoctor() {
+  const result = await api('/api/system-doctor'); const root = $('#system-doctor-list'); root.replaceChildren(); root.classList.remove('empty-state');
+  result.checks.forEach((check) => { const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('strong', '', check.name), make('span', `state-pill state-pill--${check.state === 'pass' ? 'pass' : check.state === 'warning' ? 'warning' : 'blocked'}`, check.state)); card.append(heading, make('p', 'muted', check.detail)); root.append(card); });
+}
+$('#refresh-resource-manager').addEventListener('click', () => refreshResourceManager().catch((error) => showNotice(error.message, 'error')));
+$('#check-android-resources').addEventListener('click', () => checkAndroidResources().catch((error) => showNotice(error.message, 'error')));
+$('#storage-open').addEventListener('click', () => openStorage().catch((error) => showNotice(error.message, 'error')));
+$('#storage-large-scan').addEventListener('click', () => scanStorage('large').catch((error) => showNotice(error.message, 'error')));
+$('#storage-duplicate-scan').addEventListener('click', () => scanStorage('duplicates').catch((error) => showNotice(error.message, 'error')));
+$('#run-system-doctor').addEventListener('click', () => loadSystemDoctor().catch((error) => showNotice(error.message, 'error')));
 
 async function loadProjectZeroGates() {
   const data = await api('/api/features');

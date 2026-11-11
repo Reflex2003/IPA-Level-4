@@ -1,5 +1,33 @@
 # Change log
 
+## 2026-11-11 — Project Zero preview.7 package refresh
+
+- Preserved preview.6 and staged a new preview.7 so the System Doctor threshold refinement and final docs are included without changing a verified release.
+- The 47-file, 476,089-byte package passed SHA-256 verification. Login, shell, Android-no-contact and System Doctor package-integrity API checks passed with temporary runtime state on the laptop; the USB data folder remains empty.
+- No prior release was modified or removed. USB launcher and first-run PIN flow still need manual verification.
+
+## 2026-11-11 — Resource Manager, System Doctor and Project Zero preview.6
+
+- Added read-only Resource Manager and System Doctor modules, plus Android-only-on-click checks and a bounded, approved-root storage explorer.
+- Bumped the static mobile shell cache to v3; APIs remain uncached.
+- All 51 automated tests passed. The Windows inventory provider returned host process, drive and battery data; GPU usage remains platform-limited.
+- Staged preview.6 as a new versioned folder on the verified SanDisk. Its 47-file, 475,816-byte SHA-256 package passed verification. Isolated login, shell, Android-no-contact and System Doctor package-integrity checks passed with temporary runtime state on the laptop. The USB launch script and fresh PIN flow remain for manual verification.
+- No earlier release was replaced or removed; preview.6 `data` remains empty.
+
+## 2026-11-11 — PWA stale-shell refresh and Project Zero preview.5
+
+- Bumped the service-worker cache to `ipa-shell-v2`; activation deletes previous IPA shell caches before claiming clients. This targets old installed-phone assets that could keep showing first-letter navigation labels.
+- Added a regression assertion for the cache version; all 47 tests pass.
+- Staged preview.5 on the SanDisk without replacing previews .1–.4. Its 45-file SHA-256 manifest passed; its mobile CSS matches the laptop source and its runtime data folder is empty.
+- Preview.5's launcher and the physical phone refresh still need a hands-on check.
+
+## 2026-11-11 — Project Zero preview.4
+
+- Staged a new `0.1.0-preview.4` release on the attached FAT32 drive; earlier versioned releases were preserved.
+- Its 45-file SHA-256 manifest passed. The launcher started from the USB on this Windows host and isolated login, health, shell, feature registry and Mission Mode creation checks passed on port 3115.
+- The launcher forces state into its own `data` directory, so the test-only auth verifier, audit log and mission remain there. No real PIN or personal records were used. Automatic review blocked cleanup; do not use this release for personal data until that test state is cleared.
+- The portable server was stopped after the smoke run. The regular laptop server remains available on port 3114, and the phone reverse tunnel is linked.
+
 ## 2026-11-11 — Mobile workspace navigation and live Mission Mode check
 
 - Replaced the mobile first-letter navigation treatment with a full-width, horizontally scrollable workspace row that keeps complete labels readable.
@@ -129,6 +157,9 @@
 - Replaced stale starter documentation with the current implementation state and manual setup boundaries.
 
 ## 2026-11-11
+- Added first-class Resource Manager and System Doctor views with read-only Windows process/drive/battery/GPU inventory, CPU/core/RAM metrics, selected-phone Android memory/storage/battery checks, approved-folder Storage Explorer, bounded large-file and exact-duplicate scans, package integrity diagnostics, and explicit availability labels. Process stop, cache clearing, file deletion and system repair actions remain unavailable.
+- Bumped the offline shell cache to v3 so installed mobile clients fetch the Resource Manager and System Doctor UI. All API requests remain outside the offline cache.
+- Added focused Resource Manager parser, safe-root, duplicate-scan, and no-automatic-Android-contact coverage.
 - Confirmed Spark 50 pairing and targeted read-only ADB access. IPA physical checks remain pending because three ADB targets are connected and the service currently issues unqualified commands; a manual IPA restart with the current connection selected is needed. No endpoint or pairing code retained.
 
 ## 2026-11-11 — Project Zero portable preview

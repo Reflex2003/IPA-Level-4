@@ -12,14 +12,14 @@
     "nodeRequirement": ">=24",
     "httpHost": "127.0.0.1",
     "httpPort": 3114,
-    "existingProcessHasNewCode": true,
-    "manualRestartRequired": false,
+    "existingProcessHasNewCode": false,
+    "manualRestartRequired": true,
     "startupPortConflictHasFriendlyMessage": true
   },
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 47,
+      "passed": 51,
       "failed": 0,
       "nodeVersion": "24.17.0"
     },
@@ -46,12 +46,13 @@
     },
     "projectZero": {
       "drive": "E: (SanDisk Cruzer Blade, FAT32)",
-      "release": "0.1.0-preview.3",
-      "filesVerified": 45,
-      "packageBytes": 426431,
+      "release": "0.1.0-preview.7",
+      "filesVerified": 47,
+      "packageBytes": 476089,
       "integrity": "passed",
-      "isolatedUsbCodeSmoke": "login, health, shell, feature registry, mission list and mission creation passed; temporary local state removed",
-      "launcherOnUsb": "not yet manually launched",
+      "isolatedUsbCodeSmoke": "preview.7 source served login, shell, selected-phone-only Android resource response and System Doctor package-integrity pass; temporary app state stayed on the laptop",
+      "launcherOnUsb": "Start-IPA.cmd not run; preview.7 API smoke ran from USB source with isolated laptop-side data",
+      "temporarySmokeState": "preview.6 and preview.7 USB data folders are empty; prior preview.4 test-only data remains isolated in preview.4",
       "hotSwitch": "not implemented"
     }
   },
@@ -99,7 +100,17 @@
     {
       "id": "windows-integration",
       "status": "partial",
-      "evidence": "Read-only resource snapshot; no OS actions, file operations, or application control"
+      "evidence": "Read-only CPU/per-core/RAM, Windows drive/battery/GPU inventory, process list, bounded approved-folder explorer, large-file and exact-duplicate scans; no process stop or cleanup action"
+    },
+    {
+      "id": "resource-manager",
+      "status": "implemented",
+      "evidence": "Local read-only Resource Manager with opt-in selected Android /proc/meminfo, /data storage and dumpsys battery checks; unsupported GPU utilization, thermal and Android process metrics are labelled"
+    },
+    {
+      "id": "system-doctor",
+      "status": "implemented",
+      "evidence": "On-demand local read-only runtime, app/data path, encryption, resource, drive and package-integrity checks; external drives and Android are not scanned automatically"
     },
     {
       "id": "android-device-bridge",
@@ -164,7 +175,7 @@
     {
       "id": "project-zero-usb",
       "status": "partial",
-      "evidence": "Preview.3 staged on the verified SanDisk; 45-file integrity plus isolated login, health, shell, registry and mission API smoke checks passed."
+      "evidence": "Preview.7 staged on the verified SanDisk; 47-file SHA manifest and isolated login/shell/Android-no-contact/System Doctor smoke passed with laptop-side temporary state. Preview.6 and preview.7 data folders are empty. Preview.4 test-only runtime data remains isolated there."
     },
     {
       "id": "documentation",
@@ -178,8 +189,9 @@
     }
   ],
   "manualGates": [
-    "Refresh the signed-in Spark 50 browser page and confirm workspace labels appear as full words; mobile visual rendering of the latest CSS has not been observed yet.",
-    "Manually launch the USB preview once and confirm the printed local URL and first-run PIN behavior.",
+    "Refresh the signed-in Spark 50 browser page so the v3 service worker replaces stale mobile shell assets; confirm workspace labels appear as full words.",
+    "If reusing preview.4, keep its test-only data isolated; preview.6 has a fresh empty data folder and no older release was changed.",
+    "Check the first-run PIN behavior by manually starting preview.7; isolated API smoke used a temporary test PIN only in laptop-side temporary data.",
     "Optionally install the PWA and check its offline notice on the Spark 50.",
     "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
     "Test on a second compatible host; Node.js 24+ is required.",

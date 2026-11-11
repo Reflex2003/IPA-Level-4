@@ -15,6 +15,8 @@ const { createModelRouter } = require('./core/model-router');
 const { createKnowledgeBase } = require('./core/knowledge-base');
 const { listPlugins } = require('./core/plugin-registry');
 const { getResourceSnapshot } = require('./core/resource-governor');
+const { createResourceManagerService } = require('./core/resource-manager');
+const { createSystemDoctor } = require('./core/system-doctor');
 const { createIpaCore } = require('./core/ipa-core');
 const { createLocalAuth } = require('./core/local-auth');
 const { createDeviceCapabilityManager } = require('./core/device-capability-manager');
@@ -85,6 +87,8 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const modelRouter = createModelRouter();
   const knowledgeBase = createKnowledgeBase();
   const resourceReader = () => getResourceSnapshot({ projectRoot });
+  const resourceManager = createResourceManagerService({ projectRoot, adbTargetService });
+  const systemDoctor = createSystemDoctor({ projectRoot, dataRoot, memoryEncryptionConfigured: memoryStore.isEncryptionConfigured(), getResourceManagerSnapshot: () => resourceManager.getSnapshot(), adbTargetService, ...(now ? { now } : {}) });
   const deviceCapabilityManager = createDeviceCapabilityManager({ ...(now ? { now } : {}) });
   const visionSessionService = createVisionSessionService({ capabilityManager: deviceCapabilityManager, ...(now ? { now } : {}) });
   const gameAgent = createGameAgent({ capabilityManager: deviceCapabilityManager, visionSessionService, resourceReader });
@@ -169,6 +173,13 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (request.method === 'GET' && pathname === '/api/features') { permissionPolicy.assert('features.status.read'); sendJson(response, 200, featureRegistry); return; }
       if (request.method === 'GET' && pathname === '/api/device-info') { permissionPolicy.assert('device.info.read'); if (!adbTargetService.selection()) { sendJson(response, 409, { error: 'First choose your phone using Find connected devices.' }); return; } sendJson(response, 200, await deviceInfoService.checkDeviceInfo()); return; }
       if (request.method === 'GET' && pathname === '/api/resources') { sendJson(response, 200, await resourceReader()); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.getSnapshot()); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager/android') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.checkAndroidResources()); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager/storage-roots') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.getStorageRoots()); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager/storage') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.listDirectory(requestUrl.searchParams.get('path'), requestUrl.searchParams.get('sort') || 'name')); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager/large-files') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.scanFiles(requestUrl.searchParams.get('path'), { thresholdBytes: Number(requestUrl.searchParams.get('thresholdBytes') || 100 * 1024 ** 2), mode: 'large' })); return; }
+      if (request.method === 'GET' && pathname === '/api/resource-manager/duplicates') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.scanFiles(requestUrl.searchParams.get('path'), { mode: 'duplicates' })); return; }
+      if (request.method === 'GET' && pathname === '/api/system-doctor') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await systemDoctor.run()); return; }
       if (request.method === 'GET' && pathname === '/api/capabilities') { sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
       if (request.method === 'GET' && pathname === '/api/events') { sendJson(response, 200, { events: eventBus.list(), audit: await auditLog.list(100) }); return; }
       if (request.method === 'GET' && pathname === '/api/models') { sendJson(response, 200, { models: modelRouter.list(), localEndpoint: await modelRouter.probeLocal() }); return; }
@@ -221,7 +232,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, memoryStore, taskService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
 }
 
 if (require.main === module) {

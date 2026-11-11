@@ -41,10 +41,22 @@ test('Project Zero package excludes laptop runtime state and verifies every ship
       assert.equal(health.status, 200);
       const shell = await fetch(base);
       assert.equal(shell.status, 200);
-      assert.match(await shell.text(), /Project Zero/);
+      const shellHtml = await shell.text();
+      assert.match(shellHtml, /Project Zero/);
+      assert.match(shellHtml, /data-view="resource-manager"/);
+      assert.match(shellHtml, /data-view="system-doctor"/);
       const features = await fetch(`${base}/api/features`, { headers: { Cookie: cookie } });
       assert.equal(features.status, 200);
       assert.ok((await features.json()).features.some((feature) => feature.id === 'project-zero-usb'));
+      const androidResources = await fetch(`${base}/api/resource-manager/android`, { headers: { Cookie: cookie } });
+      assert.equal(androidResources.status, 200);
+      assert.equal((await androidResources.json()).state, 'permission-required');
+      const resourceManager = await fetch(`${base}/api/resource-manager`, { headers: { Cookie: cookie } });
+      assert.equal(resourceManager.status, 200);
+      const managerSnapshot = await resourceManager.json();
+      assert.ok(Array.isArray(managerSnapshot.host.processes.items));
+      assert.ok(managerSnapshot.limitations.some((item) => item.includes('Process stop/restart')));
+      assert.ok(managerSnapshot.host.processes.items.every((item) => !Object.hasOwn(item, 'executablePath')));
     } finally { await new Promise((resolve) => app.server.close(resolve)); }
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

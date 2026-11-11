@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ipa-shell-v1';
+const CACHE_NAME = 'ipa-shell-v3';
 const APP_SHELL = [
   '/',
   '/offline.html',

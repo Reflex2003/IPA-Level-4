@@ -6,8 +6,9 @@ This file is the current project state record. Status is based on source inspect
 
 - Local-first Node.js Control Centre bound to loopback, with PIN sign-in, session/CSRF checks, request bounds, local Host/Origin checks, security headers, and sign-in rate limiting.
 - Deterministic allowlisted chat/command flow, bounded conversation context, tasks, one-shot reminders, local memory CRUD/search/import/export, diagnostics, resource snapshots, knowledge registry, capability policy, model registry, declarative plugin list, events, and redacted audit log.
+- Added Resource Manager and System Doctor: on-demand laptop inventory and doctor checks, selected-phone-only read commands, bounded storage metadata and file scans, plus explicit platform-limited metrics. Process controls and cleanup remain unavailable.
 - User-started read-only ADB status and device overview adapters. Opening the app does not contact Android.
-- Automated tests: **47 passed, 0 failed** on Node.js v24.17.0, including checkpointed Mission Mode, safe USB/wireless labeling, selected-target tunnel actions, offline-shell behavior, device capability, vision-session, Game Agent, Project Zero packaging, synthetic-frame image-metric coverage, and a mobile navigation regression check. ADB/provider unit cases use mocks; no Android camera or game-control adapter is present.
+- Automated tests: **51 passed, 0 failed** on Node.js v24.17.0, including Resource Manager parsers, approved-path boundaries, exact duplicate matching, no-phone-contact behavior, selected-target tunnel actions, Project Zero packaging, and mobile shell behavior. Android hardware metrics and camera remain to be checked physically.
 - JSON state writes for memory, tasks, and reminders are serialized within the server process to prevent lost updates from overlapping requests. Regression tests cover concurrent creates and one-time reminder claiming.
 - A browser check confirmed local sign-in, a supported `help` response, browser speech start/stop, and camera preview start/stop. The preview was stopped after confirmation.
 
@@ -25,7 +26,7 @@ This file is the current project state record. Status is based on source inspect
 - The web Control Centre is now installable as a mobile web app. Its offline worker caches only static public files and a safe offline page; all API requests bypass the cache. Actual Android install/browser behavior remains a manual check.
 - An explicit `android:link` / `android:unlink` helper creates and removes an ADB reverse tunnel for the mobile web app. After the owner reconnected USB debugging, the tunnel was restored and the owner confirmed the Spark 50 opened the live dashboard and accepted the IPA PIN. PWA installation remains unchecked.
 - Server restart recovery passed in an isolated temporary test: tasks, memory, and reminders persisted, while old sessions expired.
-- Windows integration is read-only resource inspection; no shell or OS control actions are enabled.
+- Windows integration is read-only resource inspection; no shell, process-stop, file-delete, or OS control actions are enabled. GPU utilization, laptop CPU temperature, network throughput, and several per-process metrics are unavailable from the configured providers.
 - Mission Mode saves plan-only goals, bounded steps, status, and up to 100 progress checkpoints. Missions never execute system actions.
 
 ## IMPLEMENTED BUT UNVERIFIED
@@ -57,7 +58,7 @@ This file is the current project state record. Status is based on source inspect
 
 ## NEXT TASK
 
-1. Restart IPA after the current code changes. In Devices, click **Find connected devices**, choose **TECNO KN4 · USB**, then click **Check connection** and **Read device info**. Phone login over the restored tunnel is confirmed. Never retain temporary endpoints or pairing codes.
+1. Restart IPA after the current code changes. In Devices, click **Find connected devices**, choose **TECNO KN4 · USB**, then click **Check connection** and **Read device info**. In Resource Manager, laptop checks are on demand; Android is contacted only when you press **Check Android resources**. Phone login over the restored tunnel is confirmed.
 2. Optionally install the PWA on Android and verify the offline notice while disconnected from the laptop server.
 3. Complete the Samsung Galaxy A03 Core read-only check when its connection is available.
 4. Connect a real authorized vision provider and trusted-device discovery before photography analysis; keep camera/game actions unavailable until those adapters are tested. Continue Project Zero recovery work separately from the staged preview.
@@ -75,7 +76,7 @@ This file is the current project state record. Status is based on source inspect
 | Game Agent | Preflight foundation only; all modes unavailable | Trusted screen-observation provider, bundled game skill, safe input/verification adapter, then incremental physical checks |
 | Android handoff | Read-only ADB only | Companion, authentication, synchronization and recovery design |
 | Mobile web shell | Static PWA assets, offline notice, no private API caching | Physical install/update and laptop-server tunnel behavior on Android |
-| Project Zero USB | Partial preview | Release 0.1.0-preview.3 on verified SanDisk; 45-entry integrity and isolated login/health/shell/registry/Mission API smoke passed; manual launcher, encrypted state, recovery/hot-switch and second host remain |
+| Project Zero USB | Partial preview | Preview.7's 47-file SHA manifest and isolated login/shell/Android-no-contact/System Doctor smoke passed from USB source; its launcher and fresh PIN flow need manual verification. Existing releases remain untouched; encryption, recovery/hot-switch and second host remain |
 | Mission Mode | Partial, plan-only | Persistent goals, steps and checkpoints pass tests; no autonomous OS/device action or troubleshooting hypothesis engine |
 
 Do not call IPA production-complete until physical integrations, browser-dependent behavior, offline/recovery, security review, and packaging have evidence. The USB contains a preview only; it is not yet a secure, recoverable hot-switch deployment.
