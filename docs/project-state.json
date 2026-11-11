@@ -12,21 +12,21 @@
     "nodeRequirement": ">=24",
     "httpHost": "127.0.0.1",
     "httpPort": 3114,
-    "existingProcessHasNewCode": false,
-    "manualRestartRequired": true,
+    "existingProcessHasNewCode": true,
+    "manualRestartRequired": false,
     "startupPortConflictHasFriendlyMessage": true
   },
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 46,
+      "passed": 47,
       "failed": 0,
       "nodeVersion": "24.17.0"
     },
     "android": {
       "model": "TECNO KN4",
       "androidVersion": "16",
-      "adbEntries": 3,
+      "adbEntries": 1,
       "safeTransportLabels": [
         "USB",
         "Wireless",
@@ -34,8 +34,8 @@
       ],
       "selectedUsbReadOnlyStatus": "passed",
       "selectedUsbDeviceInfo": "passed",
-      "verifiedAdbReverseTunnel": "linked on port 3114 through USB",
-      "controlCentreUi": "owner confirmed phone browser loaded and signed into the live dashboard after server restart and USB tunnel recovery",
+      "verifiedAdbReverseTunnel": "linked on port 3114 through USB during this continuation",
+      "controlCentreUi": "signed-in laptop dashboard reloaded; Mission Mode page verified live; phone visual check of the new mobile navigation remains pending",
       "camera": "not tested in this checkpoint"
     },
     "projectBook": {
@@ -149,7 +149,12 @@
     {
       "id": "mobile-web-app-shell",
       "status": "implemented",
-      "evidence": "Installable manifest, static-only service-worker cache, and fixed-port ADB reverse helper; tunnel established; Android browser/sign-in not yet physically checked"
+      "evidence": "Installable manifest, static-only service-worker cache, and fixed-port ADB reverse helper; owner previously confirmed Spark 50 dashboard sign-in; tunnel re-established during this continuation"
+    },
+    {
+      "id": "mobile-workspace-navigation",
+      "status": "implemented",
+      "evidence": "Mobile CSS displays full navigation labels in a horizontally scrollable row; regression test passes, pending visual confirmation on Spark 50."
     },
     {
       "id": "cross-device-sync",
@@ -173,7 +178,7 @@
     }
   ],
   "manualGates": [
-    "After the next laptop server restart, reopen the phone dashboard and verify Mission Mode; the live mobile dashboard itself has already passed sign-in.",
+    "Refresh the signed-in Spark 50 browser page and confirm workspace labels appear as full words; mobile visual rendering of the latest CSS has not been observed yet.",
     "Manually launch the USB preview once and confirm the printed local URL and first-run PIN behavior.",
     "Optionally install the PWA and check its offline notice on the Spark 50.",
     "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
@@ -181,7 +186,7 @@
     "Add protected full-state backup/encryption and safe removal recovery before using portable state for personal data."
   ],
   "knownConstraints": [
-    "The connected phone has three ADB transport entries; all were reported as TECNO KN4 / Android 16. The new picker labels transports without storing or exposing endpoints.",
+    "The prior checkpoint saw three ADB transport entries; the current inspection saw one TECNO KN4 / Android 16 USB entry. The picker labels transports without storing or exposing endpoints.",
     "Only 0.6 GB of physical RAM was free at the last check, and no local model runtime was installed; running a local model is not currently validated.",
     "The project is not complete or production-ready."
   ]

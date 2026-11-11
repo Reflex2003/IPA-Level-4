@@ -7,7 +7,7 @@ This file is the current project state record. Status is based on source inspect
 - Local-first Node.js Control Centre bound to loopback, with PIN sign-in, session/CSRF checks, request bounds, local Host/Origin checks, security headers, and sign-in rate limiting.
 - Deterministic allowlisted chat/command flow, bounded conversation context, tasks, one-shot reminders, local memory CRUD/search/import/export, diagnostics, resource snapshots, knowledge registry, capability policy, model registry, declarative plugin list, events, and redacted audit log.
 - User-started read-only ADB status and device overview adapters. Opening the app does not contact Android.
-- Automated tests: **46 passed, 0 failed** on Node.js v24.17.0, including checkpointed Mission Mode, safe USB/wireless labeling, selected-target tunnel actions, offline-shell behavior, device capability, vision-session, Game Agent, Project Zero packaging, and synthetic-frame image-metric coverage. ADB/provider unit cases use mocks; no Android camera or game-control adapter is present.
+- Automated tests: **47 passed, 0 failed** on Node.js v24.17.0, including checkpointed Mission Mode, safe USB/wireless labeling, selected-target tunnel actions, offline-shell behavior, device capability, vision-session, Game Agent, Project Zero packaging, synthetic-frame image-metric coverage, and a mobile navigation regression check. ADB/provider unit cases use mocks; no Android camera or game-control adapter is present.
 - JSON state writes for memory, tasks, and reminders are serialized within the server process to prevent lost updates from overlapping requests. Regression tests cover concurrent creates and one-time reminder claiming.
 - A browser check confirmed local sign-in, a supported `help` response, browser speech start/stop, and camera preview start/stop. The preview was stopped after confirmation.
 
@@ -30,6 +30,7 @@ This file is the current project state record. Status is based on source inspect
 
 ## IMPLEMENTED BUT UNVERIFIED
 
+- Mobile workspace navigation now keeps full labels visible in a horizontal scroll row instead of reducing buttons to first letters. Its stylesheet regression check passes; Spark 50 visual confirmation remains pending.
 - The owner confirmed the phone browser can load and sign into IPA after reconnecting USB debugging. The visual device-picker controls remain unchecked; direct selected-target status/device-info checks passed. Samsung Galaxy A03 Core remains unchecked.
 - Browser speech boundary-event timing and real microphone/voice input remain unverified.
 - An isolated integration test now restarts the server, confirms tasks/memory/reminders persist, and confirms in-memory sessions expire. Recovery of the user's existing runtime state after an actual laptop restart/offline event remains unverified.
@@ -45,7 +46,7 @@ This file is the current project state record. Status is based on source inspect
 
 ## MANUAL CHECKS REMAIN
 
-- After the latest Mission Mode code change, restart IPA once more and verify the page in the signed-in phone browser. The previous dashboard sign-in is confirmed; this new Mission Mode UI has not been opened yet. The device picker’s visual flow and Samsung check also remain pending.
+- Refresh the signed-in Spark 50 browser and confirm the complete workspace labels are readable. The live laptop Control Centre now serves Mission Mode without a restart; the phone's current rendered view has not been observed. The device picker’s visual flow and Samsung check also remain pending.
 
 ## CURRENT CHECKPOINT
 

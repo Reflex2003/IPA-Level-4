@@ -1,4 +1,13 @@
 # Change log
+
+## 2026-11-11 — Mobile workspace navigation and live Mission Mode check
+
+- Replaced the mobile first-letter navigation treatment with a full-width, horizontally scrollable workspace row that keeps complete labels readable.
+- Added a regression check for full-label mobile navigation; automated suite passes 47 tests.
+- Reloaded the signed-in Control Centre and confirmed the Mission Mode page is served by the live process, so a server restart is not required for this change.
+- Re-established the Android USB reverse tunnel on port 3114. Physical phone confirmation of the refreshed labels remains pending.
+- The Project Zero drive was not available through the current shell session; no USB release was modified.
+
 ## 2026-11-11 — Verified Android web Control Centre link
 
 - Added `npm run android:link` / `npm run android:unlink` to create and remove a fixed-port ADB reverse tunnel for Android Chrome.

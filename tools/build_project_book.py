@@ -380,7 +380,7 @@ def build():
     chapter(doc, "Executive summary", "IPA is a local-first assistant project built around a clear rule: device access must be visible, limited, and based on real capability evidence.")
     add_body(doc, "The project began as a small read-only laptop and Android status dashboard. It has grown into a browser-based Control Centre with local authentication, memory, tasks, reminders, diagnostics, resource checks, and carefully gated device views. IPA currently runs as a Node.js service on the laptop and stores its runtime state locally.")
     add_body(doc, "The current build is useful as a safe local foundation, but it is not a complete AI assistant. There is no language model, offline speech recognition, general vision model, autonomous Windows control, or Android companion. Project Zero has a portable preview but still lacks full-state encryption, recovery, and hot-switch support. This book separates working features from planned architecture and physical checks that still need Ian.")
-    add_callout(doc, "Current evidence", "The automated suite passed 46 tests on Node.js v24.17.0. The image-metrics checks use synthetic frames, and ADB and vision providers are mocked where applicable. The new selector found one USB and two wireless entries for the Spark 50; the selected-target service passed live read-only status and device-info checks. After the owner restarted IPA and reconnected USB debugging, the tunnel was restored and the owner confirmed phone dashboard sign-in. Project Zero preview.3 passed its 45-file integrity check and isolated login, health, shell, registry, and Mission Mode API smoke checks; temporary state was removed.")
+    add_callout(doc, "Current evidence", "The automated suite passed 47 tests on Node.js v24.17.0. The image-metrics checks use synthetic frames, and ADB and vision providers are mocked where applicable. The new selector found one USB and two wireless entries for the Spark 50; the selected-target service passed live read-only status and device-info checks. The phone dashboard was previously signed in; this continuation re-established the USB tunnel and verified Mission Mode in the live Control Centre. Mobile navigation now keeps complete labels visible, and its regression check passes; physical phone rendering remains unverified. Project Zero preview.3 passed its 45-file integrity check and isolated login, health, shell, registry, and Mission Mode API smoke checks; temporary state was removed.")
     add_figure(doc, figures[0], "The current Control Centre connects local services to laptop and Android nodes; future adapters remain gated.", 1)
 
     chapter(doc, "The idea and the problem", "IPA means Ian’s Personal Assistant. The project aims to combine local assistance, memory, device awareness, voice, vision, automation, and portable operation under one owner-controlled system.")
@@ -491,7 +491,7 @@ def build():
         ("4 Oct 2026", "M2 dashboard and device overview", "Loopback Node.js UI and user-triggered ADB services"),
         ("9 Nov 2026", "Local Control Centre MVP", "Auth, local modules, memory, tasks, reminders, diagnostics, camera preview, speech synthesis"),
         ("11 Nov 2026", "Safe concurrent writes and restart check", "Tested within one process; runtime restart recovery still needs laptop validation"),
-        ("11 Nov 2026", "Device-senses, target selection, photo helper, mobile shell and Project Zero preview", "46 automated tests; PWA offline, mission automation and USB recovery gates remain"),
+        ("11 Nov 2026", "Device-senses, target selection, photo helper, mobile shell and Project Zero preview", "47 automated tests; mobile label rendering, PWA offline and USB recovery gates remain"),
     ], [1.05, 2.15, 3.45])
     add_body(doc, "The key device lesson was that one unqualified ADB command becomes ambiguous when several targets are connected. The current code adds a user-triggered selection step. A separate lesson from state handling was that concurrent JSON read-modify-write operations needed serialization to prevent lost updates.")
 
@@ -542,8 +542,8 @@ def build():
     add_table(doc, ["Status", "Area"], [
         ("Implemented", "Local Control Centre, authentication, deterministic commands, memory, tasks, reminders, diagnostics, resource snapshot, read-only ADB adapters"),
         ("Partially implemented", "Device capability profiles, vision session contract, Game Agent preflight, browser photo helper, browser speech synthesis"),
-        ("Tested", "46 automated tests; synthetic metrics; package checksum and isolated startup; live Spark selected-target read-only checks and ADB tunnel"),
-        ("Manual next", "Restart IPA, sign in on Android Chrome, verify the picker and photo helper, then test removal/recovery and a second host"),
+        ("Tested", "47 automated tests; synthetic metrics; package checksum and isolated startup; live Spark selected-target read-only checks and ADB tunnel"),
+        ("Manual next", "Refresh Android Chrome and verify mobile labels, check the picker and photo helper, then test removal/recovery and a second host"),
         ("Blocked by missing adapters", "Local model, speech recognition, shared vision provider, semantic photo analysis, game skill/input, Windows actions"),
         ("Project Zero", "Preview package deployed; encrypted state, removal recovery, hot-switch, cross-device sync, and second-host compatibility remain"),
     ], [1.55, 5.1])
@@ -582,7 +582,7 @@ def build():
     add_bullets(doc, [
         "Repository commit history through 0e7d827 at the start of this continuation.",
         "Project changelog and architecture/decision records in docs/.",
-        "Automated test run recorded 11 November 2026: 46 passing tests, no failures, including Project Zero package integrity/startup checks, vision metrics, ADB safeguards, tunnel behavior and offline-shell checks.",
+        "Automated test run recorded 11 November 2026: 47 passing tests, no failures, including Project Zero package integrity/startup checks, vision metrics, ADB safeguards, tunnel behavior, offline-shell checks and the mobile navigation regression.",
         "User-authorized, targeted ADB read-only checks and USB reverse tunnel for the Spark 50; browser UI sign-in and camera flow remain manual.",
     ])
     add_callout(doc, "Final state", "IPA is a working local assistant foundation with a real tested control boundary. The broader AI, voice, vision, device-control, and Project Zero goals remain staged work rather than completed features.", PALE_BLUE)
