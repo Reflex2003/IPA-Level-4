@@ -1,5 +1,18 @@
 # Change log
 
+## 2026-11-14 — ADB auto-connect change callback and reconnect event reporting
+
+- The ADB auto-connect service now reports successful USB or wireless reverse-tunnel transitions through an optional `onChange` callback.
+- The server wires the callback to the local event bus, so auto-connect recovery activity appears in the Control Centre recent-activity stream.
+- Added regression tests for USB and wireless auto-connect success paths.
+
+## 2026-11-14 — Control Centre five-section navigation, compact nav and full theme set
+
+- Restructured the Control Centre navigation from a flat feature wall into five primary sections: Home, IPA, Devices, Media and More, with grouped sub-features. No feature was removed; every previous view remains reachable.
+- Added compact Android navigation with the H D C V M A S P letter shortcuts, an Expanded toggle button, persisted `ipa-nav-mode` choice, simple English tooltips and keyboard shortcuts.
+- Added seven new premium themes (Deep Space, Electric Blue, Cyan Aurora, Violet Pulse, Obsidian, Titanium, Minimal Light) plus full theme-class refresh handling.
+- Added regression tests for navigation grouping, compact navigation and the theme list. Automated suite: **75 tests, 74 passed, 0 failed, 1 skipped**.
+
 ## 2026-11-11 — Project Zero preview.7 package refresh
 
 - Preserved preview.6 and staged a new preview.7 so the System Doctor threshold refinement and final docs are included without changing a verified release.

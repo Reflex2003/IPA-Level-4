@@ -7,8 +7,16 @@ let capturedPhotoBlob = null;
 let capturedPhotoUrl = null;
 let avatarUtterance = null;
 let lastDueReminderCheck = 0;
+let currentAdbSelection = null;
+let studyCards = [];
+let currentStudyCardId = null;
+let studyAnswerVisible = false;
 
 function showNotice(message, kind = 'info') {
+  if (kind === 'error' && String(message).startsWith('IPA is offline')) {
+    showConnectionIssue();
+    return;
+  }
   const notice = $('#notice');
   notice.textContent = message;
   notice.className = `notice notice--${kind}`;
@@ -24,7 +32,15 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
     options.headers['X-IPA-Token'] = csrfToken;
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(path, options);
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('IPA is offline. Tap to reconnect. If this phone is on USB, check the cable and local IPA connection, then retry.');
+    }
+    throw error;
+  }
   const data = response.status === 204 ? {} : await response.json().catch(() => ({}));
   if (response.status === 401 && path !== '/api/login' && path !== '/api/session') showLogin();
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
@@ -64,6 +80,13 @@ function bytes(value) {
   const gb = value / 1024 ** 3;
   return `${gb.toFixed(gb >= 100 ? 0 : 1)} GB`;
 }
+function bytesPerSecond(value) {
+  if (!Number.isFinite(value)) return '—';
+  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+  let amount = Math.max(0, value); let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return `${amount.toFixed(unit ? 1 : 0)} ${units[unit]}`;
+}
 function meter(element, percent) { if (element) element.style.width = `${Math.max(0, Math.min(100, Number(percent) || 0))}%`; }
 function stateDot(state) { return `status-dot status-dot--${['available', 'pass'].includes(state) ? 'green' : ['error', 'warning', 'unavailable'].includes(state) ? 'red' : 'muted'}`; }
 function make(tag, className, text) { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; }
@@ -84,7 +107,16 @@ async function loadView(name) {
   if (name === 'tasks') await loadTasks();
   if (name === 'automation') await loadReminders();
   if (name === 'missions') await loadMissions();
+  if (name === 'study') await loadStudy();
   if (name === 'knowledge') await loadKnowledge();
+  if (name === 'entertainment') await loadEntertainment();
+  if (name === 'knowledge-graph') await loadKnowledgeGraph();
+  if (name === 'agents') await loadAgents();
+  if (name === 'pairing') await loadPairing();
+  if (name === 'news') await loadNews();
+  if (name === 'device-mesh') await loadDeviceMesh();
+  if (name === 'media') await loadMedia();
+  if (name === 'handoff') await loadHandoff();
   if (name === 'models') await loadModels();
   if (name === 'plugins') await loadPlugins();
   if (name === 'security') await loadCapabilities();
@@ -111,6 +143,14 @@ async function loadOverview() {
   }
   $('#android-value').textContent = data.status.androidNode.label;
   $('#android-note').textContent = data.status.androidNode.message;
+  const suggestions = $('#dashboard-suggestions'); suggestions.replaceChildren(); suggestions.classList.remove('empty-state');
+  const list = [];
+  if (data.resources?.memory?.usedPercent >= 85) list.push('Memory use is high. Close unused apps or run Resource Manager.');
+  if (data.resources?.storage && data.resources.storage.freeBytes < 5 * 1024 ** 3) list.push('Storage is low. Review large files in Resource Manager.');
+  if (data.tasks?.filter((t) => !['done','cancelled'].includes(t.status)).length) list.push('You have active tasks. Open Tasks to continue.');
+  if (!data.status?.androidNode?.state || data.status.androidNode.state !== 'available') list.push('Phone is not checked. Connect and verify in Devices when needed.');
+  if (!list.length) suggestions.textContent = 'Everything looks stable. No urgent suggestions.';
+  else list.forEach((text) => suggestions.append(make('div', 'compact-row', text)));
   $('#dashboard-tasks').replaceChildren();
   const activeTasks = data.tasks.filter((task) => !['done', 'cancelled'].includes(task.status)).slice(0, 5);
   if (!activeTasks.length) $('#dashboard-tasks').textContent = 'No active tasks.';
@@ -289,11 +329,313 @@ async function pollReminders() {
   catch (error) { console.warn('Reminder check failed:', error.message); }
 }
 
+function renderStudyCards() {
+  const root = $('#study-card-list');
+  root.replaceChildren();
+  root.classList.toggle('empty-state', !studyCards.length);
+  if (!studyCards.length) { root.textContent = 'No cards yet. Add a question and answer to start revising.'; return; }
+  studyCards.forEach((card) => {
+    const item = make('article', 'study-card');
+    item.append(make('span', 'eyebrow', card.topic), make('strong', '', card.question));
+    item.append(make('p', '', card.answer));
+    item.append(make('p', 'tiny muted', `${card.correct}/${card.attempts} correct · due ${formatTime(card.dueAt)}`));
+    const remove = make('button', 'button button--quiet', 'Delete card');
+    remove.type = 'button';
+    remove.addEventListener('click', async () => {
+      if (!window.confirm('Delete this flashcard?')) return;
+      try {
+        await api(`/api/study/cards/${card.id}`, { method: 'DELETE', body: { confirm: true } });
+        if (currentStudyCardId === card.id) { currentStudyCardId = null; studyAnswerVisible = false; renderStudyReview(); }
+        await loadStudy();
+      } catch (error) { showNotice(error.message, 'error'); }
+    });
+    item.append(remove);
+    root.append(item);
+  });
+}
+
+function renderStudyReview(message = '') {
+  const root = $('#study-review-card');
+  const reveal = $('#study-reveal'); const again = $('#study-again'); const gotIt = $('#study-got-it');
+  const card = studyCards.find((item) => item.id === currentStudyCardId);
+  root.replaceChildren();
+  if (!card) {
+    root.classList.add('empty-state');
+    root.textContent = message || (studyCards.some((item) => Date.parse(item.dueAt) <= Date.now()) ? 'Ready when you are. Start a review to see the next due card.' : 'Nothing due right now. Your cards stay here for the next review.');
+    reveal.disabled = true; again.disabled = true; gotIt.disabled = true;
+    return;
+  }
+  root.classList.remove('empty-state');
+  root.append(make('span', 'eyebrow', card.topic), make('strong', '', card.question));
+  if (studyAnswerVisible) root.append(make('p', '', card.answer));
+  reveal.disabled = studyAnswerVisible; again.disabled = !studyAnswerVisible; gotIt.disabled = !studyAnswerVisible;
+}
+
+async function loadStudy() {
+  const data = await api('/api/study');
+  studyCards = data.cards;
+  const summary = data.summary;
+  $('#study-summary').textContent = `${summary.totalCards} cards · ${summary.dueCards} due`;
+  $('#study-weak-topics').textContent = summary.weakTopics.length
+    ? `Needs more practice: ${summary.weakTopics.map((item) => `${item.topic} (${Math.round(item.accuracy * 100)}%)`).join(' · ')}`
+    : 'Weak topics appear after repeated reviews, using your own results.';
+  renderStudyCards();
+  if (currentStudyCardId && !studyCards.some((item) => item.id === currentStudyCardId)) currentStudyCardId = null;
+  renderStudyReview();
+}
+
+$('#study-card-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(event.currentTarget));
+  $('#study-form-status').textContent = 'Saving on this device…';
+  try {
+    await api('/api/study/cards', { method: 'POST', body });
+    event.currentTarget.reset();
+    $('#study-form-status').textContent = 'Card saved. It is due for a first review.';
+    await loadStudy();
+  } catch (error) { $('#study-form-status').textContent = error.message; }
+});
+
+$('#study-start').addEventListener('click', async () => {
+  try {
+    await loadStudy();
+    const next = studyCards.filter((item) => Date.parse(item.dueAt) <= Date.now()).sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0];
+    currentStudyCardId = next?.id || null;
+    studyAnswerVisible = false;
+    renderStudyReview(next ? '' : 'No cards are due right now. Add cards or come back later.');
+  } catch (error) { showNotice(error.message, 'error'); }
+});
+
+$('#study-reveal').addEventListener('click', () => { studyAnswerVisible = true; renderStudyReview(); });
+async function submitStudyRating(rating) {
+  if (!currentStudyCardId) return;
+  const reviewedId = currentStudyCardId;
+  try {
+    await api(`/api/study/cards/${reviewedId}/review`, { method: 'PATCH', body: { rating } });
+    currentStudyCardId = null; studyAnswerVisible = false;
+    await loadStudy();
+    const next = studyCards.filter((item) => item.id !== reviewedId && Date.parse(item.dueAt) <= Date.now()).sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0];
+    currentStudyCardId = next?.id || null;
+    renderStudyReview(next ? '' : 'Review done for now. Your progress is saved locally.');
+  } catch (error) { showNotice(error.message, 'error'); }
+}
+$('#study-again').addEventListener('click', () => submitStudyRating('again'));
+$('#study-got-it').addEventListener('click', () => submitStudyRating('got-it'));
+
 async function loadKnowledge() {
   const data = await api(`/api/knowledge?q=${encodeURIComponent($('#knowledge-search').value || '')}`); const root = $('#knowledge-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.entries.length);
   if (!data.entries.length) { root.textContent = 'No matching local source.'; return; }
   data.entries.forEach((entry) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', entry.title), make('p', '', entry.text), make('p', 'tiny muted', `Source: ${entry.source} · ${entry.trust} · ${entry.updatedAt}`)); root.append(card); });
 }
+
+async function loadEntertainment() {
+  const query = $('#entertainment-query').value.trim();
+  const kind = $('#entertainment-kind').value;
+  const root = $('#entertainment-results'); root.replaceChildren();
+  if (!query) { root.classList.add('empty-state'); root.textContent = 'Type a title, artist, or keyword, then press Search.'; return; }
+  $('#entertainment-status').textContent = 'Searching authorized storefront data…';
+  try {
+    const params = new URLSearchParams({ q: query, kind, limit: '12' });
+    const data = await api(`/api/entertainment/search?${params}`);
+    root.classList.toggle('empty-state', !data.results.length);
+    if (!data.results.length) { root.textContent = 'No results found. Try a different title or keyword.'; $('#entertainment-status').textContent = 'Search complete. No matches returned.'; return; }
+    data.results.forEach((item) => {
+      const card = make('article', 'record-card');
+      const heading = make('div', 'record-heading');
+      heading.append(make('span', 'state-pill', item.kind), make('time', 'muted', item.year || '—'));
+      const body = document.createElement('div');
+      if (item.artwork) {
+        const image = document.createElement('img');
+        image.src = item.artwork;
+        image.alt = `${item.title} artwork`;
+        image.loading = 'lazy';
+        image.style.maxWidth = '96px';
+        image.style.borderRadius = '8px';
+        body.append(image);
+      }
+      body.append(make('strong', '', item.title));
+      body.append(make('p', 'muted', item.creator || 'Unknown creator'));
+      if (item.album && item.album !== item.title) body.append(make('p', 'tiny muted', `Album: ${item.album}`));
+      if (item.genre) body.append(make('p', 'tiny muted', `Genre: ${item.genre}${item.rating ? ` · ${item.rating}` : ''}`));
+      const actions = make('div', 'record-actions');
+      if (item.storeUrl) {
+        const link = make('a', 'button button--quiet', 'Open original source');
+        link.href = item.storeUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        actions.append(link);
+      }
+      const favourite = make('button', 'text-button', 'Save favourite');
+      favourite.type = 'button';
+      favourite.addEventListener('click', () => {
+        const key = 'ipa-entertainment-favourites';
+        const list = JSON.parse(localStorage.getItem(key) || '[]');
+        if (!list.some((entry) => entry.kind === item.kind && entry.id === item.id)) {
+          list.unshift({ kind: item.kind, id: item.id, title: item.title, creator: item.creator, storeUrl: item.storeUrl });
+          localStorage.setItem(key, JSON.stringify(list.slice(0, 50)));
+          showNotice('Saved as a favourite on this browser.');
+        } else showNotice('Already in favourites.');
+      });
+      actions.append(favourite);
+      card.append(heading, body, actions);
+      root.append(card);
+    });
+    $('#entertainment-status').textContent = `Found ${data.results.length} result(s) from ${data.source}.`;
+  } catch (error) {
+    root.classList.add('empty-state');
+    root.textContent = error.message;
+    $('#entertainment-status').textContent = error.message;
+    showNotice(error.message, 'error');
+  }
+}
+
+$('#entertainment-search').addEventListener('click', () => loadEntertainment().catch((error) => showNotice(error.message, 'error')));
+$('#entertainment-query').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); loadEntertainment().catch((error) => showNotice(error.message, 'error')); } });
+
+async function loadKnowledgeGraph() {
+  const data = await api('/api/knowledge-graph/nodes');
+  const root = $('#kg-nodes'); root.replaceChildren(); root.classList.toggle('empty-state', !data.nodes.length);
+  if (!data.nodes.length) { root.textContent = 'No nodes yet. Add an entity to start.'; return; }
+  data.nodes.forEach((node) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${node.label} · ${node.type}`), make('p', 'tiny muted', `id: ${node.id} · confidence ${node.confidence} · ${node.provenance}`));
+    root.append(card);
+  });
+}
+$('#kg-node-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); body.confidence = Number(body.confidence || 1);
+  try { await api('/api/knowledge-graph/nodes', { method: 'POST', body }); event.currentTarget.reset(); await loadKnowledgeGraph(); showNotice('Node added.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#kg-edge-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api('/api/knowledge-graph/edges', { method: 'POST', body }); event.currentTarget.reset(); showNotice('Nodes linked.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-kg').addEventListener('click', () => loadKnowledgeGraph().catch((error) => showNotice(error.message, 'error')));
+
+async function loadAgents() {
+  const data = await api('/api/agents'); const root = $('#agent-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.agents.length);
+  data.agents.forEach((agent) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${agent.name} · ${agent.role}`), make('p', 'muted', `Capabilities: ${agent.capabilities.join(', ') || 'none'}`), make('p', 'tiny muted', `Status: ${agent.status} · ${agent.enabled ? 'enabled' : 'disabled'}`));
+    root.append(card);
+  });
+}
+$('#refresh-agents').addEventListener('click', () => loadAgents().catch((error) => showNotice(error.message, 'error')));
+
+async function loadPairing() {
+  const data = await api('/api/pairing'); const root = $('#pairing-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.pairings.length);
+  if (!data.pairings.length) { root.textContent = 'No pairings yet.'; return; }
+  data.pairings.forEach((p) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', p.deviceName), make('p', 'muted', `Code: ${p.code} · ${p.connectionType} · ${p.status}`), make('p', 'tiny muted', `Expires ${formatTime(p.expiresAt)} · ${p.permissions.join(', ') || 'no permissions'}`));
+    const revoke = make('button', 'text-button text-button--danger', 'Revoke'); revoke.type = 'button';
+    revoke.addEventListener('click', async () => { try { await api(`/api/pairing/${p.id}?action=revoke`, { method: 'POST', body: {} }); await loadPairing(); showNotice('Pairing revoked.'); } catch (error) { showNotice(error.message, 'error'); } });
+    const regen = make('button', 'text-button', 'Regenerate'); regen.type = 'button';
+    regen.addEventListener('click', async () => { try { await api(`/api/pairing/${p.id}?action=regenerate`, { method: 'POST', body: {} }); await loadPairing(); showNotice('Pairing regenerated.'); } catch (error) { showNotice(error.message, 'error'); } });
+    card.append(revoke, regen); root.append(card);
+  });
+}
+$('#pairing-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { const result = await api('/api/pairing', { method: 'POST', body }); event.currentTarget.reset(); await loadPairing(); showNotice(`Pairing created. Code: ${result.pairing.code}`); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#pairing-resolve-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { const result = await api('/api/pairing/resolve', { method: 'POST', body }); $('#pairing-resolve-result').textContent = `Resolved: ${result.pairing.deviceName} (${result.pairing.status})`; }
+  catch (error) { $('#pairing-resolve-result').textContent = error.message; }
+});
+$('#refresh-pairing').addEventListener('click', () => loadPairing().catch((error) => showNotice(error.message, 'error')));
+
+async function loadNews() {
+  const category = $('#news-category').value;
+  $('#news-status').textContent = 'Fetching headlines…';
+  try {
+    const params = new URLSearchParams(); if (category) params.set('category', category); params.set('limit', '20');
+    const data = await api(`/api/news?${params}`);
+    const root = $('#news-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.items.length);
+    if (!data.items.length) { root.textContent = data.offline ? 'Offline: no headlines available.' : 'No headlines returned.'; }
+    data.items.forEach((item) => {
+      const card = make('article', 'record-card');
+      card.append(make('div', 'record-heading'), make('strong', '', item.title), make('p', 'muted', item.description || ''), make('p', 'tiny muted', `${item.feed} · ${formatTime(item.pubDate)}${item.link ? ` · ${item.link}` : ''}`));
+      root.append(card);
+    });
+    $('#news-status').textContent = data.offline ? 'Offline or feed unavailable.' : `Fetched ${data.items.length} headline(s).`;
+  } catch (error) { $('#news-status').textContent = error.message; showNotice(error.message, 'error'); }
+}
+$('#refresh-news').addEventListener('click', () => loadNews().catch((error) => showNotice(error.message, 'error')));
+
+async function loadDeviceMesh() {
+  const data = await api('/api/device-mesh'); const root = $('#mesh-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.devices.length);
+  if (!data.devices.length) { root.textContent = 'No devices registered.'; return; }
+  data.devices.forEach((d) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${d.name} · ${d.type}`), make('p', 'muted', `${d.status} · ${d.trust} · ${d.connectionType}`), make('p', 'tiny muted', `Capabilities: ${d.capabilities.join(', ') || 'none'} · ${d.linked ? 'linked' : 'not linked'}`));
+    root.append(card);
+  });
+}
+$('#mesh-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api('/api/device-mesh/register', { method: 'POST', body }); event.currentTarget.reset(); await loadDeviceMesh(); showNotice('Device registered.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-mesh').addEventListener('click', () => loadDeviceMesh().catch((error) => showNotice(error.message, 'error')));
+
+async function registerCompanionDevice() {
+  const existing = localStorage.getItem('ipa-companion-id');
+  const id = existing || `companion-${navigator.userAgent.slice(0, 24).replace(/[^a-z0-9]/gi, '').toLowerCase() || 'browser'}-${Math.random().toString(36).slice(2, 6)}`;
+  if (!existing) localStorage.setItem('ipa-companion-id', id);
+  try {
+    await api('/api/device-mesh/register', { method: 'POST', body: { id, name: `IPA Companion (${navigator.platform || 'browser'})`, type: 'companion', platform: navigator.platform || 'web', connectionType: 'web', capabilities: ['screen', 'touch', 'audio'] } });
+    await api(`/api/device-mesh/${id}`, { method: 'PATCH', body: { status: 'connected', trust: 'unverified' } });
+  } catch { /* best effort */ }
+}
+
+async function loadMedia() {
+  const roots = await api('/api/resource-manager/storage-roots');
+  const select = $('#media-root-select');
+  if (select.options.length <= 1 || select.options[0].value === '') {
+    select.replaceChildren();
+    roots.folders.forEach((root) => { const option = make('option', '', root.name); option.value = root.path; select.append(option); });
+    if (!roots.folders.length) { select.append(make('option', '', 'No approved folders available')); select.value = ''; }
+  }
+}
+async function loadHandoff() {
+  const data = await api('/api/context/handoff'); const root = $('#handoff-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.bundles.length);
+  if (!data.bundles.length) { root.textContent = 'No handoff bundles yet.'; return; }
+  data.bundles.forEach((b) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${b.fromDevice} → ${b.toDevice}`), make('p', 'muted', b.notes || 'No notes.'), make('p', 'tiny muted', `${formatTime(b.createdAt)} · ${b.consumed ? 'consumed' : 'available'}`));
+    if (!b.consumed) {
+      const consume = make('button', 'text-button', 'Mark consumed'); consume.type = 'button';
+      consume.addEventListener('click', async () => { try { await api(`/api/context/handoff/${b.id}?action=consume`, { method: 'POST', body: {} }); await loadHandoff(); showNotice('Handoff consumed.'); } catch (error) { showNotice(error.message, 'error'); } });
+      card.append(consume);
+    }
+    root.append(card);
+  });
+}
+$('#handoff-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api('/api/context/handoff', { method: 'POST', body }); event.currentTarget.reset(); await loadHandoff(); showNotice('Handoff created.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-handoff').addEventListener('click', () => loadHandoff().catch((error) => showNotice(error.message, 'error')));
+
+$('#media-discover').addEventListener('click', async () => {
+  const pathValue = $('#media-root-select').value;
+  if (!pathValue) { showNotice('Choose an approved folder first.', 'error'); return; }
+  try {
+    const params = new URLSearchParams({ path: pathValue });
+    const data = await api(`/api/media/discover?${params}`);
+    const root = $('#media-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.media.length);
+    if (!data.media.length) { root.textContent = 'No audio/video files found in this folder.'; return; }
+    data.media.forEach((file) => {
+      const card = make('article', 'record-card');
+      card.append(make('div', 'record-heading'), make('strong', '', file.name), make('p', 'tiny muted', `${bytes(file.sizeBytes)} · ${formatTime(file.modifiedAt)}`));
+      root.append(card);
+    });
+  } catch (error) { showNotice(error.message, 'error'); }
+});
 
 async function loadModels() {
   const data = await api('/api/models'); $('#model-probe').textContent = data.localEndpoint.message;
@@ -328,7 +670,12 @@ function renderResourceSnapshot(data) {
   root.append(detailLine('GPU', host.gpus?.[0]?.usageStatus || res.gpu?.status || 'Unavailable'), detailLine('Thermal', res.thermal?.status || 'Unavailable'));
   (res.cpu?.cores || []).forEach((core) => root.append(detailLine(`CPU core ${core.index}`, `${core.percent ?? '—'}% · ${core.frequencyMHz ? `${core.frequencyMHz} MHz` : core.frequencyStatus}`)));
   (host.gpus || []).forEach((gpu) => root.append(detailLine('GPU hardware', `${gpu.name || 'Unknown device'} · ${bytes(gpu.memoryBytes)} memory · usage ${gpu.usagePercent ?? 'not measured'}%`)));
-  root.append(detailLine('Network rate', res.network?.status || 'not measured'));
+  const network = res.network || {};
+  const networkRate = network.status === 'available'
+    ? `Upload ${bytesPerSecond(network.uploadBytesPerSecond)} · download ${bytesPerSecond(network.downloadBytesPerSecond)}`
+    : network.status === 'warming-up' ? 'Refresh laptop again to measure the rate' : network.status || 'not measured';
+  root.append(detailLine('Network rate', networkRate));
+  (network.adapters || []).forEach((adapter) => root.append(detailLine(adapter.label, adapter.status === 'available' ? `Upload ${bytesPerSecond(adapter.uploadBytesPerSecond)} · download ${bytesPerSecond(adapter.downloadBytesPerSecond)}` : 'Warming up')));
   (host.drives || []).forEach((drive) => root.append(detailLine(`Drive ${drive.name || ''}`, `${drive.usedPercent ?? '—'}% used · ${bytes(drive.freeBytes)} free of ${bytes(drive.totalBytes)}`)));
   (host.batteries || []).forEach((battery) => root.append(detailLine('Battery', `${battery.percentage ?? battery.chargePercent ?? '—'}% · ${battery.chargingState ?? battery.status ?? 'state unavailable'} · ${battery.temperatureC ?? '—'}°C · ${battery.voltageMv ?? '—'} mV · capacity ${battery.capacityMwh ?? 'unknown'} mWh`)));
   const processes = $('#process-list'); processes.replaceChildren(); processes.classList.toggle('empty-state', !host.processes.items.length);
@@ -399,11 +746,24 @@ async function loadDeviceBasics() {
 function renderAdbSelection(selection) {
   const status = $('#adb-selection-status');
   const selected = Boolean(selection);
-  status.textContent = selected ? `Selected: ${selection.label || selection.model || 'Android phone'}${selection.androidVersion ? ` · Android ${selection.androidVersion}` : ''}` : 'No phone selected yet.';
-  $('#check-device').disabled = !selected;
+  currentAdbSelection = selection || null;
+  status.textContent = selected ? `Selected: ${selection.label || selection.model || 'Android phone'}${selection.androidVersion ? ` · Android ${selection.androidVersion}` : ''}` : 'No phone selected. Scan and select the USB entry before checking. Select it again after IPA restarts.';
+  $('#check-device').disabled = false;
   $('#check-device-info').disabled = !selected;
 }
 
+$('#auto-connect-phone').addEventListener('click', async (event) => {
+  const button = event.currentTarget; button.disabled = true; button.textContent = 'Connecting…';
+  try {
+    const wireless = window.prompt('Wireless ADB endpoint (leave blank to use USB only):', localStorage.getItem('ipa-adb-wireless') || '');
+    const body = { action: 'start' };
+    if (wireless) { body.wirelessEndpoint = wireless; localStorage.setItem('ipa-adb-wireless', wireless); }
+    const result = await api('/api/adb/auto-connect', { method: 'POST', body });
+    $('#auto-connect-status').textContent = result.status?.message || 'Auto-connect ran.';
+    await loadAdbDevices();
+  } catch (error) { showNotice(error.message, 'error'); }
+  finally { button.disabled = false; button.textContent = 'Auto-connect phone'; }
+});
 $('#scan-adb-devices').addEventListener('click', async (event) => {
   const button = event.currentTarget; button.disabled = true; button.textContent = 'Scanning…';
   try { await loadAdbDevices(); }
@@ -428,13 +788,25 @@ async function loadAdbDevices() {
     card.append(choose); root.append(card);
   });
   if (!devices.length) root.append(make('p', 'empty-state', 'No Android devices found. Check that ADB debugging is on, then scan again.'));
+  return devices;
 }
 
 $('#check-device').addEventListener('click', async (event) => {
-  const button = event.currentTarget; button.disabled = true; $('#device-status').lastElementChild.textContent = 'Checking…';
+  const button = event.currentTarget;
+  if (!currentAdbSelection) {
+    button.disabled = true; button.textContent = 'Scanning…';
+    try {
+      const devices = await loadAdbDevices();
+      const available = devices.filter((device) => device.state === 'device');
+      showNotice(available.length ? 'Phone detected. Select the USB entry above, then check the connection again.' : 'No authorized phone detected. Check the USB cable and Android USB debugging, then scan again.', available.length ? 'info' : 'error');
+    } catch (error) { showNotice(error.message, 'error'); }
+    finally { button.disabled = false; button.textContent = 'Check connection'; }
+    return;
+  }
+  button.disabled = true; button.textContent = 'Checking…'; $('#device-status').lastElementChild.textContent = 'Checking…';
   try { const data = await api('/api/status'); $('#device-status').replaceChildren(make('span', stateDot(data.androidNode.state)), make('span', data.androidNode.label)); $('#device-details').replaceChildren(make('p', '', data.androidNode.message), make('p', 'tiny muted', `Checked ${formatTime(data.lastChecked)}`)); $('#android-value').textContent = data.androidNode.label; }
   catch (error) { $('#device-status').replaceChildren(make('span', stateDot('error')), make('span', error.message)); }
-  finally { button.disabled = false; }
+  finally { button.disabled = false; button.textContent = 'Check connection'; }
 });
 
 $('#check-device-info').addEventListener('click', async (event) => {
@@ -574,22 +946,81 @@ $('#stop-avatar').addEventListener('click', () => { window.speechSynthesis?.canc
 $$('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
 $$('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
 window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'dashboard'));
+function applyTheme(theme) {
+  document.body.classList.remove('theme-midnight', 'theme-deep-space', 'theme-arctic', 'theme-electric-blue', 'theme-cyan-aurora', 'theme-violet-pulse', 'theme-obsidian', 'theme-graphite', 'theme-titanium', 'theme-minimal-light', 'theme-amoled');
+  if (theme && theme !== 'midnight') document.body.classList.add(`theme-${theme}`);
+  localStorage.setItem('ipa-theme', theme || 'midnight');
+}
+const savedTheme = localStorage.getItem('ipa-theme') || 'midnight';
+applyTheme(savedTheme);
+$('#theme-select').value = savedTheme;
+$('#theme-select').addEventListener('change', (event) => applyTheme(event.target.value));
+const NAV_MODE_KEY = 'ipa-nav-mode';
+let navMode = localStorage.getItem(NAV_MODE_KEY) === 'compact' ? 'compact' : 'expanded';
+function applyNavMode() { document.body.classList.toggle('nav-compact', navMode === 'compact'); }
+function setNavMode(mode) { navMode = mode; localStorage.setItem(NAV_MODE_KEY, mode); applyNavMode(); $('#nav-mode-toggle').textContent = mode === 'compact' ? 'Nav: Expanded' : 'Nav: Compact'; }
+applyNavMode();
+$('#nav-mode-toggle').addEventListener('click', () => setNavMode(navMode === 'compact' ? 'expanded' : 'compact'));
+const COMPACT_NAV = { H: 'dashboard', D: 'devices', C: 'chat', V: 'chat', M: 'media', A: 'models', S: 'system-doctor', P: 'settings' };
+window.addEventListener('keydown', (event) => {
+  if (navMode !== 'compact') return;
+  const loginScreen = $('#login-screen');
+  if (loginScreen && !loginScreen.hidden) return;
+  const target = event.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+  const view = COMPACT_NAV[String(event.key || '').toUpperCase()];
+  if (!view) return;
+  event.preventDefault();
+  navigate(view);
+});
+const savedPrivacy = localStorage.getItem('ipa-privacy-mode') || 'normal';
+$('#privacy-mode').value = savedPrivacy;
+document.body.dataset.privacy = savedPrivacy;
+$('#privacy-mode').addEventListener('change', (event) => {
+  localStorage.setItem('ipa-privacy-mode', event.target.value);
+  document.body.dataset.privacy = event.target.value;
+  showNotice(`Privacy mode set to ${event.target.value}.`);
+});
 function updateClock() { $('#clock').textContent = new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }); }
 updateClock(); setInterval(updateClock, 30000); setInterval(() => pollReminders(), 30000);
 
-(async function boot() {
+function showConnectionIssue() {
+  const notice = $('#notice');
+  const retry = make('button', 'button button--quiet', 'Retry connection');
+  retry.type = 'button';
+  retry.addEventListener('click', () => boot());
+  notice.replaceChildren(
+    make('span', '', 'IPA is offline. Checking for IPA and known connections. If needed, start IPA on this laptop or reconnect your phone, then try again.'),
+    retry,
+  );
+  notice.className = 'notice notice--error notice--persistent';
+  notice.hidden = false;
+  window.clearTimeout(showNotice.timer);
+}
+
+async function boot() {
+  const retry = $('#notice button');
+  if (retry) { retry.disabled = true; retry.textContent = 'Connecting…'; }
   try {
     const session = await api('/api/session');
+    $('#notice').hidden = true;
+    if (boot.retryTimer) { clearInterval(boot.retryTimer); boot.retryTimer = null; }
     if (!session.authenticated) { showLogin(); return; }
     csrfToken = session.csrfToken;
     $('#logout').hidden = false;
+    $$('.nav-item').forEach((button) => { button.disabled = false; });
     const initial = location.hash.slice(1) || 'dashboard'; navigate(initial);
+    registerCompanionDevice().catch(() => {});
     $('#server-version').textContent = `IPA v${(await api('/api/health')).version}`;
   } catch (error) {
-    showNotice(`Cannot connect to the local IPA server: ${error.message}`, 'error');
+    showConnectionIssue();
     $$('.nav-item').forEach((button) => { button.disabled = true; });
+    if (!boot.retryTimer) {
+      boot.retryTimer = setInterval(() => { boot().catch(() => {}); }, 8000);
+    }
   }
-})();
+}
+boot();
 
 if ('serviceWorker' in navigator && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
   navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(() => {});

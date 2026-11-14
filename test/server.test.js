@@ -63,6 +63,7 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
   try {
     const locked = await fetch(`${base}/api/tasks`);
     assert.equal(locked.status, 401);
+    assert.equal((await fetch(`${base}/api/study`)).status, 401, 'study data is protected by the local session');
     assert.equal(calls.length, 0, 'opening the API does not contact Android');
 
     const signIn = await fetch(`${base}/api/login`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: 'test-only-pin-1234' }) });
@@ -80,8 +81,23 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     assert.equal((await gameResponse.json()).state, 'foundation-only');
     const featureResponse = await fetch(`${base}/api/features`, { headers: { Cookie: cookie } });
     assert.equal(featureResponse.status, 200);
-    assert.ok((await featureResponse.json()).features.some((feature) => feature.id === 'project-zero-usb'));
+    const featureData = await featureResponse.json();
+    assert.ok(featureData.features.some((feature) => feature.id === 'project-zero-usb'));
+    assert.ok(featureData.features.some((feature) => feature.id === 'study-mode'));
     assert.equal(calls.length, 0, 'capability/vision/game/feature status does not contact Android');
+
+    const studyList = await fetch(`${base}/api/study`, { headers: { Cookie: cookie } });
+    assert.equal(studyList.status, 200);
+    const studyCreate = await fetch(`${base}/api/study/cards`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: 'Biology', question: 'What is osmosis?', answer: 'Water diffusion across a selectively permeable membrane.' }) });
+    assert.equal(studyCreate.status, 201);
+    const studyCard = (await studyCreate.json()).card;
+    const studyReview = await fetch(`${base}/api/study/cards/${studyCard.id}/review`, { method: 'PATCH', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: 'got-it' }) });
+    assert.equal(studyReview.status, 200);
+    assert.equal((await studyReview.json()).card.correct, 1);
+    const studyDeleteDenied = await fetch(`${base}/api/study/cards/${studyCard.id}`, { method: 'DELETE', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: false }) });
+    assert.equal(studyDeleteDenied.status, 400);
+    const studyDelete = await fetch(`${base}/api/study/cards/${studyCard.id}`, { method: 'DELETE', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+    assert.equal(studyDelete.status, 200);
 
     const missionList = await fetch(`${base}/api/missions`, { headers: { Cookie: cookie } });
     assert.equal(missionList.status, 200);

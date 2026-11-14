@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "project": "IPA — Ian's Personal Assistant",
   "owner": "Ian Morgan Mwende",
-  "updatedAt": "2026-11-11",
+  "updatedAt": "2026-11-14",
   "statusDefinitions": {
     "IMPLEMENTED": "Code exists and is integrated, but full behavior has not been verified.",
     "VERIFIED": "The recorded test/evidence scope has actually passed.",
@@ -12,30 +12,243 @@
     "PLANNED": "No implementation is present yet."
   },
   "features": [
-    { "id": "local-control-centre", "name": "Local Control Centre", "status": "IMPLEMENTED", "evidence": "Loopback Node.js web app with PIN login, CSRF checks, local dashboard, tasks, memory and diagnostics; the live Mission Mode page was confirmed in the signed-in Control Centre.", "nextStep": "Verify the mobile workspace labels on the Spark 50 after refreshing the phone page." },
-    { "id": "identity-security", "name": "Identity and local security", "status": "VERIFIED", "evidence": "PIN verifier, expiring sessions, request protections and sign-in throttling pass automated tests.", "nextStep": "Review shared-Windows-account risks before production use." },
-    { "id": "memory", "name": "Local memory", "status": "VERIFIED", "evidence": "CRUD, search, encrypted sensitive entries, import/export and concurrent writes pass automated tests.", "nextStep": "Add protected full-state backup/restore and provenance." },
-    { "id": "tasks-automation", "name": "Tasks and reminders", "status": "PARTIAL", "evidence": "Persistent tasks and one-shot reminders; reminder delivery requires the dashboard to be open.", "nextStep": "Add a safe background notification adapter if the host permits it." },
-    { "id": "intent-context", "name": "Intent and conversation context", "status": "PARTIAL", "evidence": "Allowlisted deterministic commands and bounded in-memory context; no general reasoning model.", "nextStep": "Connect an authorized model only after local resource/runtime checks." },
-    { "id": "model-routing", "name": "AI/model routing", "status": "BLOCKED", "evidence": "Routing policy exists; no local runtime/model is installed, and last observed free RAM was about 0.6 GB.", "nextStep": "Recheck available RAM and choose a small local runtime/model or explicitly authorized provider." },
-    { "id": "voice-output", "name": "Speech output and avatar cues", "status": "PARTIAL", "evidence": "Browser TTS and speech boundary-event cues; no phoneme/viseme lip sync.", "nextStep": "Validate speech timing and select a local voice provider." },
-    { "id": "voice-input", "name": "Offline speech recognition", "status": "BLOCKED", "evidence": "No local recognition runtime/model is installed; browser recognition may send audio to a service.", "nextStep": "Choose and provision a lightweight offline recognizer, then enroll only by explicit user action." },
-    { "id": "windows-integration", "name": "Windows control", "status": "PARTIAL", "evidence": "Read-only CPU, memory and storage snapshot; general OS/file/process actions are disabled.", "nextStep": "Define a narrow allowlist and dry-run plan before any write-capable adapter." },
-    { "id": "resource-manager", "name": "Resource Manager", "status": "IMPLEMENTED", "evidence": "Local read-only CPU, memory, Windows drive/battery/GPU inventory, process listing, bounded approved-folder storage explorer, large-file and SHA-256 duplicate scans; selected Android memory/storage/battery check is user-triggered. Unsupported metrics and process controls are reported as limited.", "nextStep": "Verify the Windows inventory and selected-phone metrics on the user devices; improve GPU, thermal, network and Android process data only through trusted providers." },
-    { "id": "system-doctor", "name": "System Doctor", "status": "IMPLEMENTED", "evidence": "On-demand read-only checks for runtime, local app/data paths, encryption configuration, resource pressure, storage availability, Android check state and known unsupported adapters.", "nextStep": "Run on the laptop and confirm outcomes against the attached phone and Project Zero host." },
-    { "id": "android-adb", "name": "Android read-only bridge", "status": "VERIFIED", "evidence": "Selected-target scan/status/device-info passed against TECNO KN4 / Android 16 over USB; identifiers remain server-side.", "nextStep": "Verify the same workflow in the restarted browser UI and test Samsung when connected." },
-    { "id": "android-tunnel", "name": "Android web tunnel", "status": "VERIFIED", "evidence": "ADB reverse mapping was re-established after USB reconnect; the owner opened the phone browser and signed into the live dashboard.", "nextStep": "Verify PWA installation and behavior after a laptop or phone reconnect." },
-    { "id": "mobile-control-centre", "name": "Android mobile web app", "status": "PARTIAL", "evidence": "Owner confirmed the Spark 50 loaded the live dashboard and accepted the IPA PIN through the USB reverse tunnel; PWA installation and offline shell remain unchecked.", "nextStep": "Manually install the PWA if desired and verify the offline notice while disconnected from the laptop server." },
-    { "id": "mobile-workspace-navigation", "name": "Readable mobile workspace navigation", "status": "IMPLEMENTED", "evidence": "Mobile CSS shows complete labels in a horizontally scrollable row; service-worker shell cache was bumped to v2 to evict stale mobile assets, and regression tests pass. Physical phone rendering remains unverified.", "nextStep": "Refresh the Spark 50 page to install the v2 shell, sign in locally if asked, and confirm the words are readable." },
-    { "id": "device-capabilities", "name": "Device capability manager", "status": "PARTIAL", "evidence": "Separates trust, connection, capability and authorization; Android camera/sensors remain unknown.", "nextStep": "Add trusted capability reports through a legitimate companion/provider." },
-    { "id": "vision-photography", "name": "Vision and photography", "status": "MANUAL", "evidence": "User-started browser preview, local pixel metrics, composition guide and explicit still save; current helper UI needs restart and camera check.", "nextStep": "Verify camera controls, temporary frame cleanup and still save in the browser." },
-    { "id": "game-agent", "name": "Game Agent", "status": "PARTIAL", "evidence": "Readiness preflight only; no screen observer, strategy skill or game input adapter.", "nextStep": "Implement a permitted observation provider before any action adapter." },
-    { "id": "web-research", "name": "Web and Research modes", "status": "BLOCKED", "evidence": "External web access and provider credentials are not configured; no data is sent online.", "nextStep": "Select an authorized provider and define source/citation policy." },
-    { "id": "plugins", "name": "Plugins and skills", "status": "PARTIAL", "evidence": "Bundled declarative registry only; third-party execution/sandbox/update lifecycle is disabled.", "nextStep": "Use isolated worker/process boundaries and signed manifests before enabling external code." },
-    { "id": "mission-troubleshooting", "name": "Mission mode and autonomous troubleshooting", "status": "PARTIAL", "evidence": "Durable plan-only missions now store bounded step lists, status changes and up to 100 checkpoints; no system actions or automatic troubleshooting are enabled.", "nextStep": "Add approved deterministic plan templates and evidence-linked troubleshooting hypotheses without executing machine actions." },
-    { "id": "knowledge-graph-context-fusion", "name": "Personal knowledge graph and context fusion", "status": "PLANNED", "evidence": "Current memory is keyed records and is not a relationship graph; screen/location context is not collected.", "nextStep": "Add explicit, provenance-bearing links without automatic sensitive inference." },
-    { "id": "project-zero-usb", "name": "Project Zero USB", "status": "PARTIAL", "evidence": "Release 0.1.0-preview.7 packages Resource Manager and System Doctor with the v3 mobile shell cache; its 47-file manifest and isolated USB-source API smoke passed with temporary state kept on the laptop. Previous releases remain preserved.", "nextStep": "Run Start-IPA.cmd and fresh first-run PIN check from the USB; encrypted state, removal recovery, hot-switching and second-host validation remain." },
-    { "id": "recovery-sync-backup", "name": "Recovery, handoff and synchronization", "status": "PARTIAL", "evidence": "Isolated server restart preserves tasks/memory/reminders; no cross-device synchronization or hot-switching exists.", "nextStep": "Define encrypted backup format and conflict-safe handoff protocol." },
-    { "id": "documentation", "name": "Project documentation", "status": "PARTIAL", "evidence": "Technical project book and architecture docs exist; Word/LibreOffice visual rendering is unavailable in this environment.", "nextStep": "Review layout in a document renderer on a machine with Word or LibreOffice." }
+    {
+      "id": "local-control-centre",
+      "name": "Local Control Centre",
+      "status": "IMPLEMENTED",
+      "evidence": "Loopback Node.js web app with PIN login, CSRF checks, local dashboard, tasks, memory and diagnostics; the live Mission Mode page was confirmed in the signed-in Control Centre. Five-section navigation (Home, IPA, Devices, Media, More) with grouped sub-features added on 2026-11-14.",
+      "nextStep": "Verify the grouped navigation and compact navigation on the Spark 50 after refreshing the phone page."
+    },
+    {
+      "id": "control-centre-navigation",
+      "name": "Five-section Control Centre navigation",
+      "status": "IMPLEMENTED",
+      "evidence": "Control Centre navigation grouped into Home, IPA, Devices, Media and More with grouped sub-features; every previous view remains reachable via the group menus. Regression tests added on 2026-11-14.",
+      "nextStep": "Verify the grouped navigation visually on laptop and Spark 50 after refresh."
+    },
+    {
+      "id": "identity-security",
+      "name": "Identity and local security",
+      "status": "VERIFIED",
+      "evidence": "PIN verifier, expiring sessions, request protections and sign-in throttling pass automated tests.",
+      "nextStep": "Review shared-Windows-account risks before production use."
+    },
+    {
+      "id": "memory",
+      "name": "Local memory",
+      "status": "VERIFIED",
+      "evidence": "CRUD, search, encrypted sensitive entries, import/export and concurrent writes pass automated tests.",
+      "nextStep": "Add memory provenance and an explicit encrypted-entry key rotation path."
+    },
+    {
+      "id": "tasks-automation",
+      "name": "Tasks and reminders",
+      "status": "PARTIAL",
+      "evidence": "Persistent tasks and one-shot reminders; reminder delivery requires the dashboard to be open.",
+      "nextStep": "Add a safe background notification adapter if the host permits it."
+    },
+    {
+      "id": "study-mode",
+      "name": "Study Mode",
+      "status": "PARTIAL",
+      "evidence": "Study service/API/UI and tests exist in working tree. Local user-authored flashcards, spaced review and weak-topic detection; no generative explanations.",
+      "nextStep": "Manually verify on laptop/Spark 50 and persist/integrate with missions only through approved flows."
+    },
+    {
+      "id": "intent-context",
+      "name": "Intent and conversation context",
+      "status": "PARTIAL",
+      "evidence": "Allowlisted deterministic commands and bounded in-memory context; no general reasoning model.",
+      "nextStep": "Connect an authorized model only after local resource/runtime checks."
+    },
+    {
+      "id": "model-routing",
+      "name": "AI/model routing",
+      "status": "BLOCKED",
+      "evidence": "Routing policy exists, but no local model runtime is on PATH; a live Windows check found 0.76 GB free RAM of 7.88 GB total, insufficient evidence for a viable local model workload.",
+      "nextStep": "Reassess after freeing substantial RAM or adding supported resources; cloud routing still needs an explicitly authorized provider."
+    },
+    {
+      "id": "voice-output",
+      "name": "Speech output and avatar cues",
+      "status": "PARTIAL",
+      "evidence": "Browser TTS and speech boundary-event cues; no phoneme/viseme lip sync.",
+      "nextStep": "Validate speech timing and select a local voice provider."
+    },
+    {
+      "id": "voice-input",
+      "name": "Offline speech recognition",
+      "status": "BLOCKED",
+      "evidence": "No local recognition runtime/model is installed; browser recognition may send audio to a service.",
+      "nextStep": "Choose and provision a lightweight offline recognizer, then enroll only by explicit user action."
+    },
+    {
+      "id": "windows-integration",
+      "name": "Windows control",
+      "status": "PARTIAL",
+      "evidence": "Read-only CPU, memory and storage snapshot; general OS/file/process actions are disabled.",
+      "nextStep": "Define a narrow allowlist and dry-run plan before any write-capable adapter."
+    },
+    {
+      "id": "resource-manager",
+      "name": "Resource Manager",
+      "status": "IMPLEMENTED",
+      "evidence": "Local read-only CPU, memory, Windows drive/battery/GPU inventory, process listing, two-sample Windows network adapter rates with generic labels, bounded approved-folder storage explorer, large-file and SHA-256 duplicate scans; selected Android memory/storage/battery check is user-triggered. GPU/thermal sensors and per-process disk/network activity remain limited.",
+      "nextStep": "Verify rate stability across sleep, adapter reset, and VPN/virtual interfaces; improve unsupported metrics only through trusted providers."
+    },
+    {
+      "id": "system-doctor",
+      "name": "System Doctor",
+      "status": "IMPLEMENTED",
+      "evidence": "On-demand read-only checks for runtime, local app/data paths, encryption configuration, resource pressure, storage availability, Android check state and known unsupported adapters.",
+      "nextStep": "Run on the laptop and confirm outcomes against the attached phone and Project Zero host."
+    },
+    {
+      "id": "android-adb",
+      "name": "Android read-only bridge",
+      "status": "VERIFIED",
+      "evidence": "Selected-target read-only ADB scan/status/device-info previously passed on TECNO KN4 / Android 16 over USB. Not re-verified this checkpoint.",
+      "nextStep": "Restart/reconnect as needed and manually verify scan/select/check on signed-in phone UI; inspect Samsung A03 Core capabilities separately."
+    },
+    {
+      "id": "android-tunnel",
+      "name": "Android web tunnel",
+      "status": "VERIFIED",
+      "evidence": "ADB reverse mapping was re-established and verified on port 3114 after the USB reconnect; the owner opened the phone browser and signed into the live dashboard in the earlier check.",
+      "nextStep": "Refresh the signed-in phone page after the local server restart and verify the scan/select/check flow."
+    },
+    {
+      "id": "mobile-control-centre",
+      "name": "Android mobile web app",
+      "status": "PARTIAL",
+      "evidence": "Spark 50 previously loaded and signed in via USB reverse tunnel; PWA install/offline and recovery flows remain manual checks. UI/workspace updates are uncommitted.",
+      "nextStep": "Refresh Spark 50 after server restart and verify current shell, navigation, recovery and device flows."
+    },
+    {
+      "id": "mobile-workspace-navigation",
+      "name": "Readable mobile workspace navigation",
+      "status": "IMPLEMENTED",
+      "evidence": "Mobile CSS shows complete labels in a horizontally scrollable row; service-worker shell cache v6 evicts older UI assets and regression tests pass. New compact letter mode (H D C V M A S P) with persisted Expanded toggle and regression checks added on 2026-11-14. Physical phone rendering remains unverified.",
+      "nextStep": "Verify compact and expanded navigation on the Spark 50 after refreshing the phone page."
+    },
+    {
+      "id": "device-capabilities",
+      "name": "Device capability manager",
+      "status": "PARTIAL",
+      "evidence": "Separates trust, connection, capability and authorization; Android camera/sensors remain unknown.",
+      "nextStep": "Add trusted capability reports through a legitimate companion/provider."
+    },
+    {
+      "id": "vision-photography",
+      "name": "Vision and photography",
+      "status": "MANUAL",
+      "evidence": "User-started browser preview, local pixel metrics, composition guide and explicit still save; current helper UI needs restart and camera check.",
+      "nextStep": "Verify camera controls, temporary frame cleanup and still save in the browser."
+    },
+    {
+      "id": "game-agent",
+      "name": "Game Agent",
+      "status": "PARTIAL",
+      "evidence": "Readiness preflight only; no screen observer, strategy skill or game input adapter.",
+      "nextStep": "Implement a permitted observation provider before any action adapter."
+    },
+    {
+      "id": "web-research",
+      "name": "Web and Research modes",
+      "status": "BLOCKED",
+      "evidence": "General external web access and provider credentials are not configured; no data is sent online.",
+      "nextStep": "Select an authorized provider and define source/citation policy."
+    },
+    {
+      "id": "entertainment-discovery",
+      "name": "Entertainment discovery",
+      "status": "IMPLEMENTED",
+      "evidence": "Control Centre Entertainment view searches via authorized Apple iTunes storefront API with metadata/artwork/source links and browser-local favourites. No hosting/streaming.",
+      "nextStep": "Verify on laptop and Spark 50; consider local media/offline integration separately."
+    },
+    {
+      "id": "plugins",
+      "name": "Plugins and skills",
+      "status": "PARTIAL",
+      "evidence": "Bundled declarative registry only; third-party execution/sandbox/update lifecycle is disabled.",
+      "nextStep": "Use isolated worker/process boundaries and signed manifests before enabling external code."
+    },
+    {
+      "id": "mission-troubleshooting",
+      "name": "Mission mode and autonomous troubleshooting",
+      "status": "PARTIAL",
+      "evidence": "Durable plan-only missions store goals, bounded steps, status and checkpoints locally. No system/device action execution.",
+      "nextStep": "Add deterministic plan templates and evidence-linked troubleshooting without executing machine actions."
+    },
+    {
+      "id": "knowledge-graph-context-fusion",
+      "name": "Personal knowledge graph and context fusion",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-memory knowledge graph foundation with nodes/edges/provenance/confidence/neighbors and API/UI. No persistence or automatic context fusion.",
+      "nextStep": "Persist graph, add sensitive-data handling, and integrate approved context sources with provenance."
+    },
+    {
+      "id": "multi-agent-foundation",
+      "name": "Multi-agent coordination",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-process agent registry with built-in agents, delegation/completion and API/UI. No persistence, independent processes, or autonomous policy.",
+      "nextStep": "Persist agent/task state where appropriate and add capability-aware delegation and health monitoring."
+    },
+    {
+      "id": "pairing-library",
+      "name": "Device pairing library",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-memory pairing records with unique codes/tokens, expiry, revoke/regenerate/resolve and API/UI. No persistence, QR/image generation, or secure remote handshake.",
+      "nextStep": "Persist pairings, enforce one active identity per device, add QR/image tokens and explicit authorization flows."
+    },
+    {
+      "id": "language-vocabulary",
+      "name": "Adaptive Sheng vocabulary",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-memory Sheng vocabulary store with candidate/active/retired states and API/UI. No persistence or automatic learning.",
+      "nextStep": "Persist vocabulary and integrate approved learning/corrections into intent and responses."
+    },
+    {
+      "id": "news-awareness",
+      "name": "News and world awareness",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted user-triggered RSS headline fetcher with offline labelling and API/UI. Limited sources and no conflict comparison.",
+      "nextStep": "Add categorized sources, caching, and provenance/conflict handling."
+    },
+    {
+      "id": "device-mesh",
+      "name": "Device mesh",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-memory generic device registry, topology and API/UI. Not persistent and not integrated with ADB discovery or connection management.",
+      "nextStep": "Persist mesh state, auto-register local/ADB devices, and add connection/resource/trust updates."
+    },
+    {
+      "id": "project-zero-usb",
+      "name": "Project Zero USB",
+      "status": "PARTIAL",
+      "evidence": "Preview.14 is staged in a new versioned folder with a verified 49-file manifest and exact tree. It includes the phone-server recovery UI, encrypted state-backup CLI, restore instructions, and an explicit restored-data launcher setting. Earlier releases remain preserved.",
+      "nextStep": "Manually run preview.14's launcher and first-run PIN check; active-state encryption, removal recovery, hot-switching and second-host validation remain."
+    },
+    {
+      "id": "recovery-sync-backup",
+      "name": "Recovery, handoff and synchronization",
+      "status": "PARTIAL",
+      "evidence": "Offline state-backup CLI compresses and encrypts allowlisted state with AES-256-GCM/scrypt; restore authenticates content and writes a new directory. Fixture tests pass. Cross-device synchronization, active-state encryption, and USB hot-switching remain absent.",
+      "nextStep": "Run a user-owned backup and restore on the laptop/USB using a privately chosen passphrase; then design conflict-safe handoff separately."
+    },
+    {
+      "id": "documentation",
+      "name": "Project documentation",
+      "status": "PARTIAL",
+      "evidence": "Technical project book and architecture docs exist; Word/LibreOffice visual rendering is unavailable in this environment.",
+      "nextStep": "Review layout in a document renderer on a machine with Word or LibreOffice."
+    },
+    {
+      "id": "context-handoff",
+      "name": "Context handoff",
+      "status": "PARTIAL",
+      "evidence": "Uncommitted in-memory handoff bundle API exists. No persistence, authz validation, or real cross-device continuation.",
+      "nextStep": "Persist bundles, enforce device permissions, and implement authorized context transfer flows."
+    }
   ]
 }

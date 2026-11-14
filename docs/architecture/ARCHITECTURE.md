@@ -26,6 +26,7 @@ Node's built-in HTTP server serves static files and JSON APIs. The server binds 
 | `src/core/intent-parser.js` | Small allowlisted intents, confidence, multi-step safe sequence, refusal | Implemented; English command patterns |
 | `src/core/memory-store.js` | CRUD/search/import/export; protected relationship/sensitive values | Implemented; optional passphrase |
 | `src/core/task-service.js` | Persistent task records and status | Implemented; subtasks/dependencies not exposed in UI |
+| `src/core/study-service.js` | Local user-authored flashcards, spaced review, and weak-topic summary | Partial; no model-generated explanations |
 | `src/core/automation-service.js` | Persistent one-shot reminders; no command execution | Implemented; UI must remain open to surface due items |
 | `src/core/permission-policy.js` | Capability catalog with high-risk capabilities disabled by default | Implemented |
 | `src/core/device-capability-manager.js` | Device profiles, reported capability states, trust/connection separation, provider selection | Foundation implemented; Android capabilities remain unknown until a trusted adapter reports them |

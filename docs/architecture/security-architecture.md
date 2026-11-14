@@ -21,6 +21,9 @@ The service listens only on IPv4 loopback. It rejects non-loopback socket peers 
 - Keep that passphrase stable. Passphrase rotation/re-encryption is not implemented; changing it makes existing protected values unreadable unless restored with the original passphrase.
 - Do not save passwords, API keys, recovery codes, or authentication tokens as ordinary memory. The app is not a password manager.
 - Memory import replaces the current memory file and requires confirmation in both UI and API.
+- Full-state backups use a versioned allowlist, gzip, scrypt-derived AES-256-GCM encryption, and authenticated restore into a new directory. They require a separate passphrase and never overwrite an existing destination; active runtime state remains plaintext at rest.
+- Study cards and answers are local session-protected state. They are not sent to a model or added to personal memory; include them in encrypted state backups when needed.
+- Full-state backups use a versioned allowlist, gzip, scrypt-derived AES-256-GCM encryption, and authenticated restore into a new directory. They require a separate passphrase and never overwrite an existing destination; active runtime state remains plaintext at rest.
 - Conversations remain in process memory and clear on restart; they are not added to profile memory.
 
 ## Capability rules

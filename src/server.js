@@ -4,10 +4,12 @@ const path = require('node:path');
 const { createStatusService, defaultRunAdb } = require('./services/status-service');
 const { createDeviceInfoService } = require('./services/device-info-service');
 const { createAdbTargetService } = require('./services/adb-target-service');
+const { createEntertainmentService } = require('./services/entertainment-service');
 const { createMemoryStore } = require('./core/memory-store');
 const { createTaskService } = require('./core/task-service');
 const { createMissionService } = require('./core/mission-service');
 const { createAutomationService } = require('./core/automation-service');
+const { createStudyService } = require('./core/study-service');
 const { createEventBus } = require('./core/event-bus');
 const { createAuditLog } = require('./core/audit-log');
 const { createPermissionPolicy } = require('./core/permission-policy');
@@ -22,6 +24,13 @@ const { createLocalAuth } = require('./core/local-auth');
 const { createDeviceCapabilityManager } = require('./core/device-capability-manager');
 const { createVisionSessionService } = require('./core/vision-session-service');
 const { createGameAgent } = require('./core/game-agent');
+const { createKnowledgeGraph } = require('./core/knowledge-graph');
+const { createAgentRegistry } = require('./core/agent-registry');
+const { createPairingService } = require('./core/pairing-service');
+const { createLanguageVocabulary } = require('./core/language-vocabulary');
+const { createDeviceMesh } = require('./core/device-mesh');
+const { createContextHandoff } = require('./core/context-handoff');
+const { createNewsService } = require('./services/news-service');
 const featureRegistry = require('../configs/feature-registry.json');
 
 const DEFAULT_PORT = 3114;
@@ -72,7 +81,7 @@ function listenApplication(application, { host = HOST, port = DEFAULT_PORT, onEr
   });
 }
 
-function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.resolve(process.env.IPA_DATA_DIR || path.join(projectRoot, 'var')), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = process.env.IPA_PIN, runAdb, now } = {}) {
+function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.resolve(process.env.IPA_DATA_DIR || path.join(projectRoot, 'var')), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = process.env.IPA_PIN, runAdb, fetchImpl, now } = {}) {
   const adbTargetService = createAdbTargetService({ runAdb: runAdb ? (args) => runAdb(...args) : defaultRunAdb, ...(now ? { now } : {}) });
   const statusService = createStatusService({ runAdb: () => adbTargetService.run(['get-state']), ...(now ? { now } : {}) });
   const deviceInfoService = createDeviceInfoService({ runAdb: (args) => adbTargetService.run(args), ...(now ? { now } : {}) });
@@ -83,6 +92,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const taskService = createTaskService({ filePath: path.join(dataRoot, 'state', 'tasks.json'), ...(now ? { now } : {}) });
   const missionService = createMissionService({ filePath: path.join(dataRoot, 'state', 'missions.json'), ...(now ? { now } : {}) });
   const automationService = createAutomationService({ filePath: path.join(dataRoot, 'state', 'reminders.json'), ...(now ? { now } : {}) });
+  const studyService = createStudyService({ filePath: path.join(dataRoot, 'state', 'study.json'), ...(now ? { now } : {}) });
   const permissionPolicy = createPermissionPolicy();
   const modelRouter = createModelRouter();
   const knowledgeBase = createKnowledgeBase();
@@ -92,6 +102,22 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const deviceCapabilityManager = createDeviceCapabilityManager({ ...(now ? { now } : {}) });
   const visionSessionService = createVisionSessionService({ capabilityManager: deviceCapabilityManager, ...(now ? { now } : {}) });
   const gameAgent = createGameAgent({ capabilityManager: deviceCapabilityManager, visionSessionService, resourceReader });
+  const entertainmentService = createEntertainmentService({ fetchImpl: typeof fetchImpl === 'function' ? fetchImpl : (typeof fetch === 'function' ? fetch : undefined) });
+  const { createAdbAutoConnect } = require('./services/adb-auto-connect');
+  const autoConnect = createAdbAutoConnect({ runAdb: (args) => adbTargetService.run(args), port, log: () => {}, onChange: (result) => eventBus.publish('device', 'Android auto-connect state updated.', result) });
+  const newsService = createNewsService({ fetchImpl: typeof fetchImpl === 'function' ? fetchImpl : (typeof fetch === 'function' ? fetch : undefined) });
+  const knowledgeGraph = createKnowledgeGraph({ filePath: path.join(dataRoot, 'state', 'knowledge-graph.json'), ...(now ? { now } : {}) });
+  const agentRegistry = createAgentRegistry({ filePath: path.join(dataRoot, 'state', 'agents.json'), ...(now ? { now } : {}) });
+  const pairingService = createPairingService({ filePath: path.join(dataRoot, 'state', 'pairings.json'), ...(now ? { now } : {}) });
+  const languageVocabulary = createLanguageVocabulary({ filePath: path.join(dataRoot, 'state', 'vocabulary.json'), ...(now ? { now } : {}) });
+  const deviceMesh = createDeviceMesh({ filePath: path.join(dataRoot, 'state', 'device-mesh.json'), ...(now ? { now } : {}) });
+  const contextHandoff = createContextHandoff({ filePath: path.join(dataRoot, 'state', 'context-handoff.json'), ...(now ? { now } : {}) });
+  // Ensure this device is represented in the mesh.
+  if (!deviceMesh.get('ipa-laptop')) {
+    deviceMesh.register({ id: 'ipa-laptop', name: 'IPA Laptop (this device)', type: 'laptop', platform: 'windows', connectionType: 'local', trust: 'trusted-local', status: 'active', capabilities: ['system.resources', 'storage.read', 'network.status'] });
+  } else {
+    deviceMesh.update('ipa-laptop', { name: 'IPA Laptop (this device)', status: 'active', connectionType: 'local', trust: 'trusted-local' });
+  }
   const core = createIpaCore({ statusService, deviceInfoService, adbTargetService, memoryStore, taskService, resourceReader, eventBus, auditLog });
 
   async function serveStatic(pathname, response) {
@@ -163,10 +189,31 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         const selection = adbTargetService.selection();
         if (selection) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] });
         else if (previous) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'offline', capabilities: [] });
+        // Reflect discovered Android node in device mesh (best-effort, no raw identifiers exposed).
+        const meshEntry = {
+          id: 'android-node',
+          name: selection?.label || 'Android node',
+          type: 'android',
+          platform: 'android',
+          connectionType: selection?.transport || 'unknown',
+          status: selection ? 'connected' : (devices.length ? 'discovered' : 'offline'),
+          trust: 'unverified',
+          capabilities: ['status.read', 'device.info.read'],
+        };
+        if (!deviceMesh.get('android-node')) deviceMesh.register(meshEntry);
+        else deviceMesh.update('android-node', meshEntry);
         sendJson(response, 200, { devices, selection }); return;
       }
       if (request.method === 'GET' && pathname === '/api/adb/selection') { permissionPolicy.assert('device.info.read'); sendJson(response, 200, { selection: adbTargetService.selection() }); return; }
-      if (request.method === 'POST' && pathname === '/api/adb/select') { permissionPolicy.assert('device.info.read'); const { id } = await readBody(request); const selection = adbTargetService.select(id); deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] }); sendJson(response, 200, { selection }); return; }
+      if (request.method === 'POST' && pathname === '/api/adb/select') {
+        permissionPolicy.assert('device.info.read');
+        const { id } = await readBody(request);
+        const selection = adbTargetService.select(id);
+        deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] });
+        if (!deviceMesh.get('android-node')) deviceMesh.register({ id: 'android-node', name: selection?.label || 'Android node', type: 'android', platform: 'android', connectionType: selection?.transport || 'unknown', status: 'connected', trust: 'unverified', capabilities: ['status.read', 'device.info.read'] });
+        else deviceMesh.update('android-node', { name: selection?.label || 'Android node', connectionType: selection?.transport || 'unknown', status: 'connected', trust: 'unverified' });
+        sendJson(response, 200, { selection }); return;
+      }
       if (request.method === 'GET' && pathname === '/api/device-capabilities') { permissionPolicy.assert('device.capabilities.read'); sendJson(response, 200, { devices: deviceCapabilityManager.list(), selection: 'Only trusted, online devices with reported and authorized capabilities can be selected.' }); return; }
       if (request.method === 'GET' && pathname === '/api/vision') { permissionPolicy.assert('vision.status.read'); sendJson(response, 200, { ...visionSessionService.status(), sessions: await visionSessionService.list() }); return; }
       if (request.method === 'GET' && pathname === '/api/game-agent') { permissionPolicy.assert('game.status.read'); sendJson(response, 200, gameAgent.status()); return; }
@@ -195,7 +242,70 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       const memoryMatch = pathname.match(/^\/api\/memory\/([a-f0-9-]{36})$/i);
       if (memoryMatch && request.method === 'PUT') { const entry = await memoryStore.update(memoryMatch[1], await readBody(request)); if (!entry) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.update', 'Memory updated.', { id: entry.id, category: entry.category }); sendJson(response, 200, { entry }); return; }
       if (memoryMatch && request.method === 'DELETE') { const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required before forgetting a memory.' }); return; } const removed = await memoryStore.remove(memoryMatch[1]); if (!removed) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.delete', 'Memory explicitly deleted.'); sendJson(response, 200, { deleted: true }); return; }
+      if (request.method === 'GET' && pathname === '/api/entertainment/search') { permissionPolicy.assert('entertainment.read'); const results = await entertainmentService.search({ query: requestUrl.searchParams.get('q') || '', kind: requestUrl.searchParams.get('kind') || 'all', limit: requestUrl.searchParams.get('limit') || 12 }); sendJson(response, 200, results); return; }
+      // Knowledge graph
+      if (request.method === 'GET' && pathname === '/api/knowledge-graph/nodes') { permissionPolicy.assert('knowledge.graph.read'); sendJson(response, 200, { nodes: knowledgeGraph.listNodes({ type: requestUrl.searchParams.get('type') || undefined, query: requestUrl.searchParams.get('q') || undefined }) }); return; }
+      if (request.method === 'POST' && pathname === '/api/knowledge-graph/nodes') { permissionPolicy.assert('knowledge.graph.write'); const node = knowledgeGraph.addNode(await readBody(request)); sendJson(response, 201, { node }); return; }
+      const kgNodeMatch = pathname.match(/^\/api\/knowledge-graph\/nodes\/([a-f0-9-]{36})$/i);
+      if (kgNodeMatch && request.method === 'PUT') { permissionPolicy.assert('knowledge.graph.write'); const node = knowledgeGraph.updateNode(kgNodeMatch[1], await readBody(request)); if (!node) { sendJson(response, 404, { error: 'Node not found.' }); return; } sendJson(response, 200, { node }); return; }
+      if (kgNodeMatch && request.method === 'DELETE') { permissionPolicy.assert('knowledge.graph.write'); const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation required.' }); return; } const removed = knowledgeGraph.removeNode(kgNodeMatch[1]); sendJson(response, removed ? 200 : 404, removed ? { deleted: true } : { error: 'Node not found.' }); return; }
+      if (request.method === 'GET' && pathname === '/api/knowledge-graph/edges') { permissionPolicy.assert('knowledge.graph.read'); sendJson(response, 200, { edges: knowledgeGraph.listEdges({ from: requestUrl.searchParams.get('from') || undefined, to: requestUrl.searchParams.get('to') || undefined, relation: requestUrl.searchParams.get('relation') || undefined }) }); return; }
+      if (request.method === 'POST' && pathname === '/api/knowledge-graph/edges') { permissionPolicy.assert('knowledge.graph.write'); const edge = knowledgeGraph.addEdge(await readBody(request)); if (!edge) { sendJson(response, 400, { error: 'Both endpoint nodes must exist.' }); return; } sendJson(response, 201, { edge }); return; }
+      if (request.method === 'GET' && pathname === '/api/knowledge-graph/stats') { permissionPolicy.assert('knowledge.graph.read'); sendJson(response, 200, knowledgeGraph.stats()); return; }
+      if (request.method === 'GET' && pathname === '/api/knowledge-graph/neighbors') { permissionPolicy.assert('knowledge.graph.read'); const id = requestUrl.searchParams.get('id'); sendJson(response, 200, { nodes: id ? knowledgeGraph.neighbors(id, Number(requestUrl.searchParams.get('depth') || 1)) : [] }); return; }
+
+      // Agents
+      if (request.method === 'GET' && pathname === '/api/agents') { permissionPolicy.assert('agent.read'); sendJson(response, 200, { agents: agentRegistry.list(), tasks: agentRegistry.listTasks() }); return; }
+      if (request.method === 'POST' && pathname === '/api/agents/delegate') { permissionPolicy.assert('agent.read'); const body = await readBody(request); const task = agentRegistry.delegate(body); if (!task) { sendJson(response, 404, { error: 'Agent not found or disabled.' }); return; } sendJson(response, 201, { task }); return; }
+      if (request.method === 'POST' && pathname === '/api/agents/complete') { permissionPolicy.assert('agent.read'); const body = await readBody(request); const task = agentRegistry.completeTask(body.taskId, body.result); if (!task) { sendJson(response, 404, { error: 'Task not found.' }); return; } sendJson(response, 200, { task }); return; }
+
+      // Pairing library
+      if (request.method === 'GET' && pathname === '/api/pairing') { permissionPolicy.assert('pairing.read'); sendJson(response, 200, { pairings: pairingService.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/pairing') { permissionPolicy.assert('pairing.write'); const record = pairingService.create(await readBody(request)); sendJson(response, 201, { pairing: record }); return; }
+      const pairingMatch = pathname.match(/^\/api\/pairing\/([a-f0-9-]{36})$/i);
+      if (pairingMatch && request.method === 'GET') { permissionPolicy.assert('pairing.read'); const record = pairingService.get(pairingMatch[1]); if (!record) { sendJson(response, 404, { error: 'Pairing not found.' }); return; } sendJson(response, 200, { pairing: record }); return; }
+      if (pairingMatch && request.method === 'POST' && requestUrl.searchParams.get('action') === 'revoke') { permissionPolicy.assert('pairing.write'); const record = pairingService.revoke(pairingMatch[1]); if (!record) { sendJson(response, 404, { error: 'Pairing not found.' }); return; } sendJson(response, 200, { pairing: record }); return; }
+      if (pairingMatch && request.method === 'POST' && requestUrl.searchParams.get('action') === 'regenerate') { permissionPolicy.assert('pairing.write'); const record = pairingService.regenerate(pairingMatch[1]); if (!record) { sendJson(response, 404, { error: 'Pairing not found.' }); return; } sendJson(response, 200, { pairing: record }); return; }
+      if (pairingMatch && request.method === 'DELETE') { permissionPolicy.assert('pairing.write'); const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation required.' }); return; } const removed = pairingService.remove(pairingMatch[1]); sendJson(response, removed ? 200 : 404, removed ? { deleted: true } : { error: 'Pairing not found.' }); return; }
+      if (request.method === 'POST' && pathname === '/api/pairing/resolve') { permissionPolicy.assert('pairing.read'); const body = await readBody(request); const record = pairingService.getByCode(body.code); if (!record || pairingService.isExpired(record)) { sendJson(response, 404, { error: 'Pairing code is invalid or expired.' }); return; } pairingService.markUsed(record.id); sendJson(response, 200, { pairing: record }); return; }
+
+      // Vocabulary
+      if (request.method === 'GET' && pathname === '/api/vocabulary') { permissionPolicy.assert('vocabulary.read'); sendJson(response, 200, { entries: languageVocabulary.list({ status: requestUrl.searchParams.get('status') || undefined, query: requestUrl.searchParams.get('q') || undefined }) }); return; }
+      if (request.method === 'POST' && pathname === '/api/vocabulary') { permissionPolicy.assert('vocabulary.write'); const entry = languageVocabulary.add(await readBody(request)); sendJson(response, 201, { entry }); return; }
+      const vocabMatch = pathname.match(/^\/api\/vocabulary\/([^/]+)$/i);
+      if (vocabMatch && request.method === 'PATCH') { permissionPolicy.assert('vocabulary.write'); const entry = languageVocabulary.update(vocabMatch[1], await readBody(request)); if (!entry) { sendJson(response, 404, { error: 'Entry not found.' }); return; } sendJson(response, 200, { entry }); return; }
+      if (vocabMatch && request.method === 'DELETE') { permissionPolicy.assert('vocabulary.write'); const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation required.' }); return; } const removed = languageVocabulary.remove(vocabMatch[1]); sendJson(response, removed ? 200 : 404, removed ? { deleted: true } : { error: 'Entry not found.' }); return; }
+      if (request.method === 'POST' && pathname === '/api/vocabulary/approve') { permissionPolicy.assert('vocabulary.write'); const body = await readBody(request); const entry = languageVocabulary.approve(body.id); if (!entry) { sendJson(response, 404, { error: 'Entry not found.' }); return; } sendJson(response, 200, { entry }); return; }
+
+      // News
+      if (request.method === 'GET' && pathname === '/api/news') { permissionPolicy.assert('news.read'); const result = await newsService.headlines({ category: requestUrl.searchParams.get('category') || undefined, limit: requestUrl.searchParams.get('limit') || 20 }); sendJson(response, 200, result); return; }
+
+      // Device mesh
+      if (request.method === 'GET' && pathname === '/api/device-mesh') { permissionPolicy.assert('device.mesh.read'); sendJson(response, 200, { devices: deviceMesh.list(), topology: deviceMesh.topology() }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-mesh/register') { permissionPolicy.assert('device.mesh.write'); const device = deviceMesh.register(await readBody(request)); sendJson(response, 201, { device }); return; }
+      const meshMatch = pathname.match(/^\/api\/device-mesh\/([^/]+)$/i);
+      if (meshMatch && request.method === 'PATCH') { permissionPolicy.assert('device.mesh.write'); const device = deviceMesh.update(meshMatch[1], await readBody(request)); if (!device) { sendJson(response, 404, { error: 'Device not found.' }); return; } sendJson(response, 200, { device }); return; }
+
+      // Media discovery (approved folders)
+      if (request.method === 'GET' && pathname === '/api/media/discover') { permissionPolicy.assert('media.read'); const rootPath = requestUrl.searchParams.get('path'); const mediaExts = new Set(['.mp3', '.wav', '.flac', '.m4a', '.mp4', '.mkv', '.avi', '.mov', '.webm']); const result = await resourceManager.listDirectory(rootPath, 'name'); const media = (result.entries || []).filter((e) => e.type === 'file' && mediaExts.has(String(e.name).toLowerCase().slice(String(e.name).lastIndexOf('.')))); sendJson(response, 200, { root: result.root, media, note: 'Media discovery reads metadata only; no files are changed.' }); return; }
+
+      // Context handoff
+      if (request.method === 'GET' && pathname === '/api/context/handoff') { permissionPolicy.assert('context.handoff.read'); sendJson(response, 200, { bundles: contextHandoff.list({ toDevice: requestUrl.searchParams.get('toDevice') || undefined }) }); return; }
+      if (request.method === 'POST' && pathname === '/api/context/handoff') { permissionPolicy.assert('context.handoff.write'); const bundle = contextHandoff.create(await readBody(request)); sendJson(response, 201, { bundle }); return; }
+      const handoffMatch = pathname.match(/^\/api\/context\/handoff\/([^/]+)$/i);
+      if (handoffMatch && request.method === 'GET') { permissionPolicy.assert('context.handoff.read'); const bundle = contextHandoff.get(handoffMatch[1]); if (!bundle) { sendJson(response, 404, { error: 'Bundle not found.' }); return; } sendJson(response, 200, { bundle }); return; }
+      if (handoffMatch && request.method === 'POST' && requestUrl.searchParams.get('action') === 'consume') { permissionPolicy.assert('context.handoff.write'); const bundle = contextHandoff.consume(handoffMatch[1]); if (!bundle) { sendJson(response, 404, { error: 'Bundle not found.' }); return; } sendJson(response, 200, { bundle }); return; }
+
+      if (request.method === 'GET' && pathname === '/api/adb/auto-connect') { permissionPolicy.assert('device.info.read'); sendJson(response, 200, autoConnect.status()); return; }
+      if (request.method === 'POST' && pathname === '/api/adb/auto-connect') { permissionPolicy.assert('device.info.read'); const body = await readBody(request); if (body.wirelessEndpoint) { autoConnect.setWirelessEndpoint(body.wirelessEndpoint); try { const fs = require('node:fs'); const path = require('node:path'); const dir = path.join(dataRoot, 'state'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'adb-wireless.json'), JSON.stringify({ endpoint: body.wirelessEndpoint })); } catch { /* best effort */ } } if (body.action === 'start') autoConnect.start(); if (body.action === 'stop') autoConnect.stop(); const result = await autoConnect.tick(); sendJson(response, 200, { ...result, status: autoConnect.status() }); return; }
+
       if (request.method === 'GET' && pathname === '/api/tasks') { sendJson(response, 200, { tasks: await taskService.list() }); return; }
+      if (request.method === 'GET' && pathname === '/api/study') { sendJson(response, 200, await studyService.list()); return; }
+      if (request.method === 'POST' && pathname === '/api/study/cards') { const card = await studyService.create(await readBody(request)); eventBus.publish('study.card', 'A study card was created.'); await auditLog.write('study.card.create', 'A study card was created.', { cardId: card.id }); sendJson(response, 201, { card }); return; }
+      const studyReviewMatch = pathname.match(/^\/api\/study\/cards\/([a-f0-9-]{36})\/review$/i);
+      if (studyReviewMatch && request.method === 'PATCH') { const body = await readBody(request); const card = await studyService.review(studyReviewMatch[1], body.rating); await auditLog.write('study.card.review', 'A study card review was recorded.', { cardId: card.id, rating: body.rating }); sendJson(response, 200, { card }); return; }
+      const studyCardMatch = pathname.match(/^\/api\/study\/cards\/([a-f0-9-]{36})$/i);
+      if (studyCardMatch && request.method === 'DELETE') { const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required before deleting a study card.' }); return; } await studyService.remove(studyCardMatch[1]); await auditLog.write('study.card.delete', 'A study card was explicitly deleted.', { cardId: studyCardMatch[1] }); sendJson(response, 200, { deleted: true }); return; }
       if (request.method === 'GET' && pathname === '/api/missions') { permissionPolicy.assert('mission.read'); sendJson(response, 200, { missions: await missionService.list() }); return; }
       if (request.method === 'POST' && pathname === '/api/missions') { permissionPolicy.assert('mission.write'); const mission = await missionService.create(await readBody(request)); eventBus.publish('mission', 'A plan-only mission was created.', { missionId: mission.id }); await auditLog.write('mission.create', 'Plan-only mission created.', { missionId: mission.id }); sendJson(response, 201, { mission }); return; }
       const missionMatch = pathname.match(/^\/api\/missions\/([a-f0-9-]{36})$/i);
@@ -232,7 +342,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, studyService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core, knowledgeGraph, agentRegistry, pairingService, languageVocabulary, deviceMesh, newsService, entertainmentService, autoConnect } };
 }
 
 if (require.main === module) {
@@ -249,6 +359,16 @@ if (require.main === module) {
   }).then(() => {
     if (application.auth.firstRunPin) console.log(`IPA first-run access PIN (keep it private): ${application.auth.firstRunPin}`);
     console.log(`IPA Control Centre is available at http://${HOST}:${port}`);
+    const autoConnect = application.services.autoConnect;
+    // Load persisted wireless endpoint
+    const fs = require('node:fs');
+    const epFile = require('node:path').join(application.dataRoot || '.', 'state', 'adb-wireless.json');
+    try {
+      const data = JSON.parse(fs.readFileSync(epFile, 'utf8'));
+      if (data.endpoint) autoConnect.setWirelessEndpoint(data.endpoint);
+    } catch { /* no persisted endpoint */ }
+    if (process.env.IPA_ADB_WIRELESS) autoConnect.setWirelessEndpoint(process.env.IPA_ADB_WIRELESS);
+    autoConnect.start();
   });
   const stop = () => application.server.close(() => process.exit(0));
   process.on('SIGINT', stop);

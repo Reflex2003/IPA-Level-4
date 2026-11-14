@@ -11,7 +11,7 @@ const PORTABLE_PACKAGE = {
   private: true,
   description: 'IPA Level 4 portable local Control Centre preview',
   engines: { node: '>=24' },
-  scripts: { start: 'node src/server.js', 'android:link': 'node tools/android-link.js link', 'android:unlink': 'node tools/android-link.js unlink' },
+  scripts: { start: 'node src/server.js', 'android:link': 'node tools/android-link.js link', 'android:unlink': 'node tools/android-link.js unlink', 'state:backup': 'node tools/state-backup.js' },
 };
 
 async function copyTree(source, destination, root = source) {
@@ -38,7 +38,21 @@ async function listFiles(root, current = root) {
 }
 
 function startScript() {
-  return `@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\nwhere node >nul 2>nul\r\nif errorlevel 1 goto missing_node\r\nfor /f %%A in ('node -p "parseInt(process.versions.node.split('.')[0], 10)"') do set "IPA_NODE_MAJOR=%%A"\r\nif not defined IPA_NODE_MAJOR goto missing_node\nif %IPA_NODE_MAJOR% LSS 24 goto old_node\r\nnode tools\\project-zero\\verify-package.js\r\nif errorlevel 1 goto verification_failed\r\nif not exist "%~dp0data" mkdir "%~dp0data"\r\nif not defined IPA_PORT set "IPA_PORT=3114"\r\nset "IPA_DATA_DIR=%~dp0data"\r\nnode src\\server.js\r\ngoto done\r\n:missing_node\r\necho Node.js 24 or newer is required on this host. No IPA process was started.\r\ngoto pause_end\r\n:old_node\r\necho Node.js 24 or newer is required. Detected major version %IPA_NODE_MAJOR%.\r\ngoto pause_end\r\n:verification_failed\r\necho Release integrity check failed. No IPA process was started.\r\ngoto pause_end\r\n:done\r\necho Project Zero stopped. Its data folder remains on this USB.\r\ngoto end\r\n:pause_end\r\npause\r\n:end\r\nendlocal\r\n`;
+  const lines = [
+    '@echo off', 'setlocal', 'cd /d "%~dp0"', 'where node >nul 2>nul', 'if errorlevel 1 goto missing_node',
+    'for /f %%A in (\'node -p "parseInt(process.versions.node.split(\'.\')[0], 10)"\') do set "IPA_NODE_MAJOR=%%A"',
+    'if not defined IPA_NODE_MAJOR goto missing_node', 'if %IPA_NODE_MAJOR% LSS 24 goto old_node',
+    'node tools\\project-zero\\verify-package.js', 'if errorlevel 1 goto verification_failed',
+    'if not defined IPA_PORT set "IPA_PORT=3114"',
+    'if defined IPA_RESTORED_DATA_DIR (', '  set "IPA_DATA_DIR=%IPA_RESTORED_DATA_DIR%"',
+    ') else (', '  if not exist "%~dp0data" mkdir "%~dp0data"', '  set "IPA_DATA_DIR=%~dp0data"', ')',
+    'node src\\server.js', 'goto done', ':missing_node',
+    'echo Node.js 24 or newer is required on this host. No IPA process was started.', 'goto pause_end', ':old_node',
+    'echo Node.js 24 or newer is required. Detected major version %IPA_NODE_MAJOR%.', 'goto pause_end', ':verification_failed',
+    'echo Release integrity check failed. No IPA process was started.', 'goto pause_end', ':done',
+    'echo Project Zero stopped. Runtime data remains in its selected folder.', 'goto end', ':pause_end', 'pause', ':end', 'endlocal',
+  ];
+  return `${lines.join('\r\n')}\r\n`;
 }
 
 async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {}) {
@@ -64,12 +78,14 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
   await copyTree(path.join(projectRoot, 'tools', 'project-zero'), path.join(releaseRoot, 'tools', 'project-zero'));
   await fs.mkdir(path.join(releaseRoot, 'tools'), { recursive: true });
   await fs.copyFile(path.join(projectRoot, 'tools', 'android-link.js'), path.join(releaseRoot, 'tools', 'android-link.js'));
+  await fs.copyFile(path.join(projectRoot, 'tools', 'state-backup.js'), path.join(releaseRoot, 'tools', 'state-backup.js'));
   await fs.mkdir(path.join(releaseRoot, 'docs'), { recursive: true });
   const documentationFiles = [
     ['docs/IPA-Level-4-Project-Book.docx', 'docs/IPA-Level-4-Project-Book.docx'],
     ['docs/project-state.json', 'docs/project-state.json'],
     ['docs/MILESTONES.md', 'docs/MILESTONES.md'],
     ['docs/project-zero/PROJECT-ZERO.md', 'docs/PROJECT-ZERO.md'],
+    ['docs/operations/BACKUP-RECOVERY.md', 'docs/BACKUP-RECOVERY.md'],
   ];
   for (const [relativeSource, relativeDestination] of documentationFiles) {
     try { await fs.copyFile(path.join(projectRoot, relativeSource), path.join(releaseRoot, relativeDestination)); }
@@ -89,9 +105,11 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
     'Run Start-IPA.cmd, then open the loopback URL shown in its terminal. The first-run PIN is printed once.',
     '',
     'This release contains no copy of the laptop var/ folder, account PIN, private memories, tasks, API keys, or model weights. New runtime data is written to this release\\data folder on the USB.',
-    'Ordinary memory, tasks and reminders are not encrypted at rest by this preview. Do not store sensitive personal data here. Sensitive memory entries require IPA_MEMORY_PASSPHRASE.',
+    'The included state-backup tool creates passphrase-encrypted backups and restores only into a new directory. Ordinary live memory, tasks and reminders remain plaintext at rest; do not store sensitive personal data on the USB.',
+    'See docs\\BACKUP-RECOVERY.md for the secure passphrase prompt and create/restore steps. Stop IPA before creating a backup.',
     'The SHA-256 manifest detects accidental file changes but is not a signed authenticity guarantee.',
-    'USB-removal hot switching, encrypted whole-state storage, synchronization, and automatic recovery are not implemented.',
+    'USB-removal hot switching, live whole-state encryption, synchronization, and automatic recovery are not implemented. Stop IPA before creating a state backup or unplugging the drive.',
+    'To run a restored state, set IPA_RESTORED_DATA_DIR to the new restore directory before launching Start-IPA.cmd.',
     'Do not unplug the drive while the server is running; stop it with Ctrl+C first.',
   ].join('\n') + '\n', 'utf8');
   const files = await listFiles(releaseRoot);

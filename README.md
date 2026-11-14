@@ -32,11 +32,9 @@ With IPA running and the phone connected by USB debugging, run `npm run android:
 
 ### Project Zero USB preview
 
-The current preview is staged at `E:\IPA-Project-Zero\releases\0.1.0-preview.3`. The target was a verified removable-drive folder; the builder never formatted the drive. The release is built with `node tools/project-zero/package.js --target E:\IPA-Project-Zero --release 0.1.0-preview.3`. On the USB, run `Start-IPA.cmd`; the host must provide Node.js 24 or newer. Before launch, the package checks its SHA-256 manifest for accidental changes. The manifest is not a signed authenticity guarantee.
+The current preview is staged at `E:\IPA-Project-Zero\releases\0.1.0-preview.14`. Its 49-file, 510,984-byte SHA-256 manifest and exact release-tree check passed; it includes the persistent Android connection recovery message and retry action. Preview.11's isolated login, health, app shell, feature registry, Resource Manager, and System Doctor checks passed with temporary runtime data kept on the laptop. Preview.13 was separately smoke-checked from its USB source: shell, login, health, features, and Resource Manager returned HTTP 200 using temporary laptop data. Earlier release folders remain preserved. Build a later preview with a new release name, for example `node tools/project-zero/package.js --target E:\IPA-Project-Zero --release 0.1.0-preview.15`; the builder does not overwrite an existing versioned release or format the drive. On the USB, run `Start-IPA.cmd`; the host must provide Node.js 24 or newer. The manifest detects accidental changes but is not a signed authenticity guarantee.
 
-Preview.3 passed its manifest check and an isolated smoke test for login, health, app shell, feature registry, and Mission Mode list/create APIs. The smoke test used temporary local state and removed it afterward; the USB launcher and second-host run remain unverified.
-
-The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
+The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. The launcher and first-run PIN flow still need a manual check. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
 
 ## What works now
 
@@ -44,7 +42,9 @@ The preview stores fresh runtime state in its own USB `data` folder and does not
 - PIN sign-in, loopback-only binding, Host and Origin checks, CSRF tokens, request size limits, security headers, and rate-limited sign-in attempts.
 - Deterministic command parsing for help, user-triggered status/device info, resources, explicit memory saves, and tasks. It refuses unsupported OS, web, and device actions.
 - Persistent tasks and one-shot reminders. Reminders surface while the Control Centre is open; they do not execute commands or use OS notifications.
+- Local Study Mode stores user-authored flashcards, schedules spaced review, and highlights weak topics from quiz results; it does not claim model-generated explanations.
 - Local memory CRUD, search, export/import, and encryption for relationship entries and user-flagged sensitive entries when a passphrase is configured.
+- Encrypted, offline full-state backup and verify-before-restore to a new data directory; the passphrase is supplied only for the backup operation.
 - Read-only ADB status/device overview with a user-triggered phone picker. The picker hides raw serials/endpoints, distinguishes USB from wireless entries, and keeps the selection in memory; no hardware check runs when the app opens. Direct read-only status and info checks passed on the Spark 50, and the owner confirmed phone dashboard sign-in through the USB tunnel.
 - Plan-only Mission Mode saves goals, steps, status and checkpoints locally. It does not execute system or device actions.
 - Device capability profiles, a shared vision-session contract, and Game Agent readiness checks. Android capabilities remain unknown until reported; no physical vision provider or game control adapter is connected.
@@ -53,6 +53,10 @@ The preview stores fresh runtime state in its own USB `data` folder and does not
 - Local knowledge sources, model registry/routing interfaces, capability policy, and a declarative bundled-module registry.
 
 The UI is English. IPA's sample response uses concise Nairobi/Campus Sheng. No external AI provider, search service, Android companion app, or plugin code is enabled.
+
+## Encrypted state backup
+
+Use `node tools/state-backup.js create <data-directory> <new-backup-file>` or `restore <backup-file> <new-data-directory>`. Provide `IPA_BACKUP_PASSPHRASE` only for the operation; choose a private passphrase with at least 12 characters. Stop the server before backup. Restore refuses to overwrite and stages into a new directory. See [Backup and recovery](docs/operations/BACKUP-RECOVERY.md) for the PowerShell secure-input example and Project Zero launcher setting. Live runtime state is still plaintext at rest.
 
 ## Project map
 

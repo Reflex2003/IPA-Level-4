@@ -28,7 +28,10 @@ $batteries = @(Get-CimInstance Win32_Battery | ForEach-Object {
 $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
   [pscustomobject]@{ name = [string]$_.Name; memoryBytes = if ($_.AdapterRAM) { [long]$_.AdapterRAM } else { $null }; driverVersion = [string]$_.DriverVersion }
 })
-[pscustomobject]@{ processes = $processes; drives = $drives; batteries = $batteries; gpus = $gpus } | ConvertTo-Json -Compress -Depth 4
+$network = @(Get-NetAdapterStatistics | ForEach-Object {
+  [pscustomobject]@{ interfaceKey = [string]$_.Name; receivedBytes = if ($null -ne $_.ReceivedBytes) { [long]$_.ReceivedBytes } else { $null }; sentBytes = if ($null -ne $_.SentBytes) { [long]$_.SentBytes } else { $null } }
+})
+[pscustomobject]@{ processes = $processes; drives = $drives; batteries = $batteries; gpus = $gpus; network = $network } | ConvertTo-Json -Compress -Depth 4
 `;
 
 function parseJsonOutput(output) {
@@ -138,6 +141,7 @@ function createResourceManagerService({
   scanLimits = {},
 } = {}) {
   const previousProcessSamples = new Map();
+  const previousNetworkSamples = new Map();
   const inventoryUnavailable = new Set();
   const limits = { maxEntries: 4000, maxDepth: 10, maxScanMs: 12000, maxHashBytes: 256 * 1024 * 1024, maxSingleHashBytes: 64 * 1024 * 1024, ...scanLimits };
 
@@ -208,6 +212,47 @@ function createResourceManagerService({
     return rows;
   }
 
+  function networkSnapshot(rawAdapters, sampledAt, providerStatus) {
+    if (!Array.isArray(rawAdapters) || rawAdapters.length === 0) {
+      previousNetworkSamples.clear();
+      return {
+        status: providerStatus === 'available' ? 'unavailable' : providerStatus,
+        uploadBytesPerSecond: null,
+        downloadBytesPerSecond: null,
+        adapters: [],
+        note: 'Windows network adapter counters were not returned by the host provider.',
+      };
+    }
+    const current = new Map();
+    const adapters = rawAdapters.slice(0, 64).map((rawItem, index) => {
+      const item = rawItem && typeof rawItem === 'object' ? rawItem : {};
+      const key = typeof item.interfaceKey === 'string' && item.interfaceKey ? item.interfaceKey : `adapter-${index}`;
+      const receivedBytes = nullableNumber(item.receivedBytes);
+      const sentBytes = nullableNumber(item.sentBytes);
+      const previous = previousNetworkSamples.get(key);
+      const elapsedSeconds = previous ? (sampledAt - previous.at) / 1000 : 0;
+      const validDelta = previous && receivedBytes !== null && sentBytes !== null && elapsedSeconds > 0 && receivedBytes >= previous.receivedBytes && sentBytes >= previous.sentBytes;
+      const row = {
+        label: `Network adapter ${index + 1}`,
+        status: validDelta ? 'available' : 'warming-up',
+        uploadBytesPerSecond: validDelta ? Math.round((sentBytes - previous.sentBytes) / elapsedSeconds) : null,
+        downloadBytesPerSecond: validDelta ? Math.round((receivedBytes - previous.receivedBytes) / elapsedSeconds) : null,
+      };
+      if (receivedBytes !== null && sentBytes !== null) current.set(key, { at: sampledAt, receivedBytes, sentBytes });
+      return row;
+    });
+    previousNetworkSamples.clear();
+    for (const [key, sample] of current) previousNetworkSamples.set(key, sample);
+    const measured = adapters.filter((item) => item.status === 'available');
+    return {
+      status: measured.length ? 'available' : 'warming-up',
+      uploadBytesPerSecond: measured.length ? measured.reduce((sum, item) => sum + item.uploadBytesPerSecond, 0) : null,
+      downloadBytesPerSecond: measured.length ? measured.reduce((sum, item) => sum + item.downloadBytesPerSecond, 0) : null,
+      adapters,
+      note: 'Rates are calculated from read-only Windows byte counters across two samples; per-process network activity is not attributed.',
+    };
+  }
+
   async function readAndroidResources() {
     const selection = adbTargetService?.selection();
     if (!selection) return {
@@ -245,16 +290,17 @@ function createResourceManagerService({
   }
 
   async function getSnapshot() {
+    const sampledAt = now();
     const [host, inventoryResult] = await Promise.all([
       getHostSnapshot({ projectRoot }),
       getWindowsInventory().then((value) => ({ value, status: 'available' })).catch(() => ({ value: null, status: process.platform === 'win32' ? 'permission-required' : 'platform-limited' })),
     ]);
     const inventory = inventoryResult.value;
     return {
-      generatedAt: now().toISOString(),
+      generatedAt: sampledAt.toISOString(),
       host: {
         platform: process.platform,
-        resources: host,
+        resources: { ...host, network: networkSnapshot(inventory?.network, sampledAt.getTime(), inventoryResult.status) },
         processes: inventory ? { status: 'available', items: processRows(inventory.processes) } : { status: inventoryResult.status, items: [], note: process.platform === 'win32' ? 'Windows process inventory is unavailable or permission was denied.' : 'This process adapter supports Windows only.' },
         drives: inventory ? (inventory.drives || []).map((drive) => { const totalBytes = nullableNumber(drive.totalBytes); const freeBytes = nullableNumber(drive.freeBytes); return { name: drive.name || 'Drive', label: drive.label || '', fileSystem: drive.fileSystem || null, totalBytes, freeBytes, usedBytes: totalBytes !== null && freeBytes !== null ? Math.max(0, totalBytes - freeBytes) : null, usedPercent: totalBytes > 0 && freeBytes !== null ? Number((((totalBytes - freeBytes) / totalBytes) * 100).toFixed(1)) : null, driveType: nullableNumber(drive.driveType), status: totalBytes !== null && freeBytes !== null ? 'available' : 'unavailable' }; }) : [{ ...host.storage, name: 'IPA project volume' }],
         batteries: inventory?.batteries?.length ? inventory.batteries.map((battery) => ({ ...battery, percentage: nullableNumber(battery.chargePercent), chargingState: ({ 1: 'discharging', 2: 'AC power', 3: 'fully charged', 4: 'low', 5: 'critical', 6: 'charging', 7: 'charging', 8: 'charging', 9: 'charging', 10: 'unknown', 11: 'partially charged' })[Number(battery.statusCode)] || 'unknown', estimatedMinutes: nullableNumber(battery.estimatedMinutes), voltageMv: nullableNumber(battery.voltageMv), capacityMwh: nullableNumber(battery.fullChargeCapacityMwh), designCapacityMwh: nullableNumber(battery.designCapacityMwh), status: 'available' })) : [{ status: process.platform === 'win32' ? 'unavailable' : 'platform-limited', percentage: null, charging: null, note: 'Battery information was not returned by the host provider.' }],
@@ -263,7 +309,7 @@ function createResourceManagerService({
       android: { state: 'not-checked', label: 'Not checked', note: 'Choose Check Android resources to contact the selected phone.' },
       policy: host.policy,
       limitations: [
-        'GPU utilization, per-process disk/network activity, and CPU temperature are not provided by the current adapter.',
+        'GPU utilization, per-process disk/network activity, and CPU temperature are not provided by the current adapter. Windows adapter rates require two readings.',
         'Battery, drive, and process inventory values depend on host permissions and operating-system providers.',
         'Process stop/restart controls are not implemented; this module is read-only.',
       ],

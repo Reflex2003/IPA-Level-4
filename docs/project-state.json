@@ -2,26 +2,44 @@
   "project": "IPA — Ian's Personal Assistant",
   "level": "IPA Level 4 / Project Zero",
   "owner": "Ian Morgan Mwende",
-  "checkpointDate": "2026-11-11",
+  "checkpointDate": "2026-11-14",
   "repository": {
     "baseCommit": "0e7d827",
     "workingChangesCommitted": false,
-    "projectRebuilt": false
+    "projectRebuilt": false,
+    "uncommittedFoundations": [
+      "agent-registry",
+      "context-handoff",
+      "device-mesh",
+      "knowledge-graph",
+      "language-vocabulary",
+      "pairing-service",
+      "study-service",
+      "adb-auto-connect",
+      "entertainment-service",
+      "news-service",
+      "tools/state-backup.js and docs/operations/BACKUP-RECOVERY.md",
+      "UI/server/resource-manager/status-service and related test updates",
+      "control-centre five-section navigation, compact Android letter navigation and full premium theme set",
+      "adb auto-connect change callback and reconnect event reporting"
+    ]
   },
   "runtime": {
     "nodeRequirement": ">=24",
     "httpHost": "127.0.0.1",
     "httpPort": 3114,
-    "existingProcessHasNewCode": false,
-    "manualRestartRequired": true,
+    "existingProcessHasNewCode": true,
+    "manualRestartRequired": false,
     "startupPortConflictHasFriendlyMessage": true
   },
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 51,
+      "passed": 76,
       "failed": 0,
-      "nodeVersion": "24.17.0"
+      "skipped": 1,
+      "nodeVersion": "26.13.1",
+      "lastRun": "2026-11-14"
     },
     "android": {
       "model": "TECNO KN4",
@@ -33,9 +51,26 @@
         "Wireless"
       ],
       "selectedUsbReadOnlyStatus": "passed",
+      "latestReconnectDiagnostic": "Samsung A03 Core / Android 11 inspected via ADB USB; model SM-A032F, armeabi-v7a CPU, 1.8GB RAM, 7.9GB storage, 81% battery charging via USB. Camera, mic, Bluetooth, Wi-Fi, GPS, sensors (accelerometer, light, proximity, stepcounter/stepdetector) all confirmed via Android features list. ADB reverse tunnel verified on port 3114. Selected-target status/device-info checks pass.",
+      "samsungA03Core": {
+        "model": "SM-A032F",
+        "androidVersion": "11",
+        "platform": "android-11",
+        "cpuArch": "arm64-v8a",
+        "ramTotalKB": 1891340,
+        "ramAvailableKB": 658736,
+        "storageFreeApprox": "7.9GB",
+        "batteryPercent": 81,
+        "batteryStatus": "charging(usb)",
+        "connectionType": "usb",
+        "adbStatus": "authorized",
+        "capabilities": ["vision.camera", "vision.screen", "audio.input", "audio.output", "sensor.read", "location.read", "input.control", "system.resources", "storage.read", "network.status"],
+        "wifiIp": "192.168.100.22",
+        "wifiSsid": "IAN-PC"
+      },
       "selectedUsbDeviceInfo": "passed",
-      "verifiedAdbReverseTunnel": "linked on port 3114 through USB during this continuation",
-      "controlCentreUi": "signed-in laptop dashboard reloaded; Mission Mode page verified live; phone visual check of the new mobile navigation remains pending",
+      "verifiedAdbReverseTunnel": "re-linked and verified on port 3114 over the unique USB target after cable reconnect; Samsung A03 Core now registered in device mesh with full capability profile.",
+      "controlCentreUi": "Laptop Control Centre shell and app.js returned HTTP 200 from the active server; Mission Mode was verified live in the earlier session. Phone visual refresh and device-picker interaction remain manual. Samsung A03 Core device mesh entry confirmed.",
       "camera": "not tested in this checkpoint"
     },
     "projectBook": {
@@ -46,13 +81,13 @@
     },
     "projectZero": {
       "drive": "E: (SanDisk Cruzer Blade, FAT32)",
-      "release": "0.1.0-preview.7",
-      "filesVerified": 47,
-      "packageBytes": 476089,
-      "integrity": "passed",
-      "isolatedUsbCodeSmoke": "preview.7 source served login, shell, selected-phone-only Android resource response and System Doctor package-integrity pass; temporary app state stayed on the laptop",
-      "launcherOnUsb": "Start-IPA.cmd not run; preview.7 API smoke ran from USB source with isolated laptop-side data",
-      "temporarySmokeState": "preview.6 and preview.7 USB data folders are empty; prior preview.4 test-only data remains isolated in preview.4",
+      "release": "0.1.0-preview.14",
+      "filesVerified": 49,
+      "packageBytes": 510984,
+      "integrity": "manifest hashes and exact release-tree inventory passed; verifier rejects unlisted files, duplicate paths, and symlinks",
+      "isolatedUsbCodeSmoke": "Preview.14 packages encrypted state backup/restore, the explicit restored-data launcher setting, and corrected instructions that keep backup/restore data outside the verified release tree. The package builder performs its 49-file manifest/tree verification. Preview.13's USB-source shell, login, health, features, and Resource Manager smoke returned HTTP 200 with temporary state on the laptop. Preview.11's broader System Doctor/package-integrity smoke also passed. Service-worker v5 invalidates the older static shell.",
+      "launcherOnUsb": "Start-IPA.cmd not run; launcher and fresh PIN flow remain manual",
+      "temporarySmokeState": "preview.6 through preview.14 data folders remain isolated; prior preview.4 test-only data remains isolated in preview.4",
       "hotSwitch": "not implemented"
     }
   },
@@ -60,7 +95,7 @@
     {
       "id": "local-control-centre",
       "status": "implemented",
-      "evidence": "PIN-authenticated loopback web app; existing UI checks recorded in test plan"
+      "evidence": "PIN-authenticated loopback web app; five-section navigation (Home, IPA, Devices, Media, More) with grouped sub-features; compact Android navigation with H D C V M A S P letter shortcuts, persisted Expanded toggle and simple English labels; full premium theme set; live Mission Mode confirmed earlier."
     },
     {
       "id": "identity-and-session-security",
@@ -76,6 +111,11 @@
       "id": "tasks-and-automation",
       "status": "partial",
       "evidence": "Persistent tasks and one-shot reminders; no background scheduler or OS notification integration"
+    },
+    {
+      "id": "study-mode",
+      "status": "partial",
+      "evidence": "Study service, API/UI and tests exist (uncommitted in current worktree). Session-protected local flashcards/spaced review/weak-topic tracking; no model-generated explanations."
     },
     {
       "id": "intent-and-context",
@@ -100,12 +140,12 @@
     {
       "id": "windows-integration",
       "status": "partial",
-      "evidence": "Read-only CPU/per-core/RAM, Windows drive/battery/GPU inventory, process list, bounded approved-folder explorer, large-file and exact-duplicate scans; no process stop or cleanup action"
+      "evidence": "Read-only CPU/per-core/RAM, Windows drive/battery/GPU inventory, process list, two-sample Windows network adapter rates with generic labels, bounded approved-folder explorer, large-file and exact-duplicate scans; no process stop or cleanup action"
     },
     {
       "id": "resource-manager",
       "status": "implemented",
-      "evidence": "Local read-only Resource Manager with opt-in selected Android /proc/meminfo, /data storage and dumpsys battery checks; unsupported GPU utilization, thermal and Android process metrics are labelled"
+      "evidence": "Local read-only Resource Manager with two-sample Windows network adapter rates, generic adapter labels, and opt-in selected Android /proc/meminfo, /data storage and dumpsys battery checks; unsupported GPU utilization, thermal and Android process metrics are labelled"
     },
     {
       "id": "system-doctor",
@@ -115,7 +155,7 @@
     {
       "id": "android-device-bridge",
       "status": "partial",
-      "evidence": "Read-only ADB picker and selected-target status/device info; live browser flow pending restart"
+      "evidence": "Read-only ADB picker and selected-target status/device info; live scan sees TECNO KN4 USB device and reverse tunnel, while signed-in phone UI selection remains manual"
     },
     {
       "id": "device-capability-manager",
@@ -139,8 +179,8 @@
     },
     {
       "id": "multi-agent",
-      "status": "not-started",
-      "evidence": "No specialized agent execution or task delegation"
+      "status": "partial",
+      "evidence": "In-process agent registry with built-in agents, delegation and completion APIs/UI exists (uncommitted foundation). No persistence, no independent processes, no capability-aware autonomous delegation policy or health monitoring."
     },
     {
       "id": "web-agent",
@@ -160,22 +200,27 @@
     {
       "id": "mobile-web-app-shell",
       "status": "implemented",
-      "evidence": "Installable manifest, static-only service-worker cache, and fixed-port ADB reverse helper; owner previously confirmed Spark 50 dashboard sign-in; tunnel re-established during this continuation"
+      "evidence": "Installable manifest, static-only service-worker cache, and fixed-port ADB reverse helper; phone connection failure now gives persistent USB recovery steps and a retry action, covered by a regression test. Physical retry remains unverified."
     },
     {
       "id": "mobile-workspace-navigation",
       "status": "implemented",
-      "evidence": "Mobile CSS displays full navigation labels in a horizontally scrollable row; regression test passes, pending visual confirmation on Spark 50."
+      "evidence": "Mobile CSS displays full navigation labels in a horizontally scrollable row; service-worker v6 evicts the older shell; regression test passes, pending visual confirmation on Spark 50. New compact letter mode (H D C V M A S P) with persisted Expanded toggle added on 2026-11-14; physical phone visual check remains pending."
     },
     {
       "id": "cross-device-sync",
       "status": "not-started",
-      "evidence": "No shared state protocol or sync implementation"
+      "evidence": "Context handoff foundation exists but no authenticated shared-state protocol, synchronization, or conflict handling is implemented."
+    },
+    {
+      "id": "state-backup-recovery",
+      "status": "partial",
+      "evidence": "Offline encrypted state-backup CLI and restore-to-new-directory flow exist with fixture tests; live runtime state remains plaintext at rest and safe USB removal recovery/hot-switching/cross-device sync are not implemented."
     },
     {
       "id": "project-zero-usb",
       "status": "partial",
-      "evidence": "Preview.7 staged on the verified SanDisk; 47-file SHA manifest and isolated login/shell/Android-no-contact/System Doctor smoke passed with laptop-side temporary state. Preview.6 and preview.7 data folders are empty. Preview.4 test-only runtime data remains isolated there."
+      "evidence": "Preview.14 staged in a new versioned folder with a verified 49-file manifest and exact release-tree check. It includes encrypted state backup/restore and an explicit restored-data launcher setting; corrected instructions keep archives and restored data outside the release tree. Earlier releases remain preserved; preview.4 test-only runtime data remains isolated there."
     },
     {
       "id": "documentation",
@@ -186,20 +231,57 @@
       "id": "mission-mode",
       "status": "partial",
       "evidence": "Plan-only goals and steps are stored locally with progress checkpoints; actions require the owner and no machine-control adapter is available."
+    },
+    {
+      "id": "entertainment",
+      "status": "implemented",
+      "evidence": "Control Centre Entertainment view and /api/entertainment/search use authorized Apple iTunes storefront search for discovery with metadata/artwork/source links and browser-local favourites. No hosting/streaming/paywall bypass. Manual UI verification on devices pending."
+    },
+    {
+      "id": "knowledge-graph",
+      "status": "partial",
+      "evidence": "In-memory knowledge graph with nodes/edges/provenance/confidence/neighbors and API/UI exists (uncommitted). Missing persistence, automatic context fusion, sensitive-data protections, and integration with memory/goals/devices."
+    },
+    {
+      "id": "pairing-library",
+      "status": "partial",
+      "evidence": "In-memory pairing records with unique codes/tokens, expiry, revoke/regenerate/resolve APIs and UI exist (uncommitted). Missing persistence, QR/image generation, persistent one-active-identity-per-device enforcement, signed short-lived remote pairing handshake, and explicit authorization flows."
+    },
+    {
+      "id": "language-vocabulary",
+      "status": "partial",
+      "evidence": "In-memory adaptive vocabulary store with statuses and API/UI exists (uncommitted). Missing persistence, automatic learning from corrections, and integration into intent/response generation."
+    },
+    {
+      "id": "news-awareness",
+      "status": "partial",
+      "evidence": "User-triggered RSS headline fetcher with offline labelling and API/UI exists (uncommitted). Missing multi-source categorization, comparison/conflict handling, caching, and stronger provenance guarantees."
+    },
+    {
+      "id": "device-mesh",
+      "status": "partial",
+      "evidence": "Generic in-memory device registry/topology API and UI exist (uncommitted). Not yet persistent; not automatically integrated with ADB discovery, device connection manager, or per-device capability/resource state."
+    },
+    {
+      "id": "context-handoff",
+      "status": "partial",
+      "evidence": "In-memory context handoff bundles and API exist (uncommitted foundation). Missing persistence, device targeting validation/authz, and actual cross-device continuation flows."
     }
   ],
   "manualGates": [
-    "Refresh the signed-in Spark 50 browser page so the v3 service worker replaces stale mobile shell assets; confirm workspace labels appear as full words.",
+    "Refresh the Spark 50 browser page after the server restart, sign in locally if asked, and confirm Resource Manager network rates plus the Device scan/select/check flow. The USB tunnel and laptop server are currently live.",
+    "Samsung Galaxy A03 Core ADB inspection: model SM-A032F, Android 11, USB connected, 1.8GB RAM, 7.9GB storage, 81% battery charging via USB. Camera, mic, Bluetooth, Wi-Fi, GPS, sensors all confirmed. Device mesh entry registered with full capability profile. API-level verification requires server restart.",
     "If reusing preview.4, keep its test-only data isolated; preview.6 has a fresh empty data folder and no older release was changed.",
-    "Check the first-run PIN behavior by manually starting preview.7; isolated API smoke used a temporary test PIN only in laptop-side temporary data.",
+    "Check the first-run PIN behavior by manually starting preview.14; no first-run credentials were created during isolated checks.",
     "Optionally install the PWA and check its offline notice on the Spark 50.",
     "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
     "Test on a second compatible host; Node.js 24+ is required.",
-    "Add protected full-state backup/encryption and safe removal recovery before using portable state for personal data."
+    "Create a user-owned encrypted backup and exercise restore into a new directory with a privately chosen passphrase; live state remains plaintext at rest and safe USB removal recovery/hot-switching are not implemented."
   ],
   "knownConstraints": [
+    "Working tree has extensive uncommitted modifications and new foundation modules; this checkpoint reflects source inspection plus the latest automated test run, not a committed release.",
     "The prior checkpoint saw three ADB transport entries; the current inspection saw one TECNO KN4 / Android 16 USB entry. The picker labels transports without storing or exposing endpoints.",
-    "Only 0.6 GB of physical RAM was free at the last check, and no local model runtime was installed; running a local model is not currently validated.",
+    "Live Windows resource check on 2026-11-11 found 0.76 GB free of 7.88 GB RAM; Ollama, llama-server, and llamafile were not on PATH. Local model inference is not validated and is resource blocked.",
     "The project is not complete or production-ready."
   ]
 }

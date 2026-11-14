@@ -3,6 +3,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
+const ADB_COMMAND_TIMEOUT_MS = 15000;
 
 function getAdbExecutable() {
   if (process.env.IPA_ADB_PATH) return process.env.IPA_ADB_PATH;
@@ -16,7 +17,9 @@ function getAdbExecutable() {
 
 async function defaultRunAdb(args = ['get-state']) {
   return execFileAsync(getAdbExecutable(), args, {
-    timeout: 5000,
+    // USB reconnects can make Windows start the ADB daemon lazily. Five
+    // seconds killed the first scan while that handshake was still running.
+    timeout: ADB_COMMAND_TIMEOUT_MS,
     windowsHide: true,
   });
 }
@@ -93,4 +96,4 @@ function createStatusService({ runAdb = defaultRunAdb, now = () => new Date() } 
   return { initialStatus, checkDevice };
 }
 
-module.exports = { createStatusService, getAdbExecutable, defaultRunAdb };
+module.exports = { createStatusService, getAdbExecutable, defaultRunAdb, ADB_COMMAND_TIMEOUT_MS };

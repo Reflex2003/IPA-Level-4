@@ -59,3 +59,30 @@ test('Android resources are not contacted without a selected phone', async () =>
     assert.equal(adbCalls, 0);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+test('Windows network rates use two samples and never expose adapter identifiers', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ipa-resource-network-'));
+  const times = [new Date(1000), new Date(3000)];
+  let sample = 0;
+  try {
+    const service = createResourceManagerService({
+      projectRoot: root,
+      projectZeroRoot: '',
+      now: () => times.shift(),
+      getHostSnapshot: async () => hostSnapshot(),
+      getWindowsInventory: async () => ({
+        processes: [], drives: [], batteries: [], gpus: [],
+        network: [{ interfaceKey: 'private-adapter-name', receivedBytes: 5000 + sample * 6000, sentBytes: 2000 + sample * 1000 }],
+      }),
+    });
+    const first = await service.getSnapshot();
+    sample += 1;
+    const second = await service.getSnapshot();
+    assert.equal(first.host.resources.network.status, 'warming-up');
+    assert.equal(second.host.resources.network.status, 'available');
+    assert.equal(second.host.resources.network.downloadBytesPerSecond, 3000);
+    assert.equal(second.host.resources.network.uploadBytesPerSecond, 500);
+    assert.equal(second.host.resources.network.adapters[0].label, 'Network adapter 1');
+    assert.equal(JSON.stringify(second.host.resources.network).includes('private-adapter-name'), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

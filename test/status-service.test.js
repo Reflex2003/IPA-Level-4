@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createStatusService, getAdbExecutable } = require('../src/services/status-service');
+const { createStatusService, getAdbExecutable, ADB_COMMAND_TIMEOUT_MS } = require('../src/services/status-service');
 
 const fixedDate = new Date('2026-10-04T10:30:00.000Z');
 
@@ -8,6 +8,10 @@ test('the default Windows ADB path is based on the current user profile', () => 
   if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return;
 
   assert.match(getAdbExecutable(), /Android\\Sdk\\platform-tools\\adb\.exe$/i);
+});
+
+test('ADB commands allow time for the Windows daemon to restart after a USB reconnect', () => {
+  assert.equal(ADB_COMMAND_TIMEOUT_MS, 15000);
 });
 
 test('initial status does not check the Android node', () => {

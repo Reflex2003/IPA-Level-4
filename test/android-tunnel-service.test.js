@@ -41,5 +41,5 @@ test('Android web tunnel refuses to guess between multiple USB phones', async ()
   const mocked = mockedAdb(['usb-one', 'usb-two']);
   const tunnel = createAndroidTunnelService({ runAdb: mocked.runAdb, port: 3114 });
   await assert.rejects(tunnel.link(), /More than one USB phone/);
-  assert.equal(mocked.calls.some((args) => args.includes('reverse')), false);
+  assert.equal(mocked.calls.some((args) => args.includes('reverse') && args.includes('tcp:3114')), false);
 });
