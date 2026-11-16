@@ -1,5 +1,6 @@
 'use strict';
-const { readJson, replaceJson } = require('./json-store');
+const fs = require('node:fs');
+const path = require('node:path');
 
 function createLanguageVocabulary({ filePath, now = () => new Date() } = {}) {
   const entries = new Map();
@@ -7,16 +8,23 @@ function createLanguageVocabulary({ filePath, now = () => new Date() } = {}) {
 
   function persist() {
     if (!filePath) return;
-    replaceJson(filePath, { entries: [...entries.values()] }).catch(() => {});
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, JSON.stringify({ entries: [...entries.values()] }, null, 2));
+    } catch { /* best effort */ }
   }
 
-  async function load() {
-    if (!filePath) return;
-    const data = await readJson(filePath, { entries: [] });
-    entries.clear();
-    for (const entry of data.entries || []) entries.set(entry.id, entry);
+  function load() {
+    if (!filePath) return Promise.resolve();
+    try {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const data = JSON.parse(raw);
+      entries.clear();
+      for (const entry of (data && data.entries) || []) entries.set(entry.id, entry);
+    } catch { /* no file */ }
+    return Promise.resolve();
   }
-  if (filePath) loadPromise = load().catch(() => {});
+  if (filePath) loadPromise = load();
 
   function add({ phrase, meaning, example = '', source = 'user', confidence = 0.7, status = 'candidate' }) {
     const ts = now().toISOString();

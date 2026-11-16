@@ -201,7 +201,7 @@ function createResourceManagerService({
         memoryBytes: nullableNumber(item.memoryBytes),
         startTime: typeof item.startTime === 'string' ? item.startTime : null,
         classification,
-        stopAction: 'not-implemented',
+        stopAction: classification === 'protected' ? 'protected' : 'confirm-to-stop',
         diskActivity: { value: null, status: 'not-supported' },
         networkActivity: { value: null, status: 'not-supported' },
         gpuUsage: { value: null, status: 'platform-limited' },
@@ -314,6 +314,26 @@ function createResourceManagerService({
         'Process stop/restart controls are not implemented; this module is read-only.',
       ],
     };
+  }
+
+  async function stopProcess(pid, { confirm = false } = {}) {
+    const numericPid = Number(pid);
+    if (!Number.isInteger(numericPid) || numericPid <= 0) throw Object.assign(new Error('A valid process ID is required.'), { statusCode: 400 });
+    if (!confirm) throw Object.assign(new Error('Explicit confirmation is required before stopping a process.'), { statusCode: 400 });
+    if (numericPid === process.pid) throw Object.assign(new Error('IPA will not stop its own process.'), { statusCode: 400 });
+    // Re-check classification by re-reading inventory
+    const snapshot = await getSnapshot();
+    const target = (snapshot.host?.processes?.items || []).find((item) => item.pid === numericPid);
+    if (!target) throw Object.assign(new Error('Process not found in current inventory.'), { statusCode: 404 });
+    if (target.classification === 'protected') throw Object.assign(new Error('Protected processes cannot be stopped.'), { statusCode: 403 });
+    try {
+      await execFileAsync('taskkill.exe', ['/PID', String(numericPid)], { timeout: 10000 });
+    } catch (error) {
+      // taskkill returns non-zero if already exited; treat as completed if process gone
+      const check = await execFileAsync('tasklist.exe', ['/FI', `PID eq ${numericPid}`, '/FO', 'CSV', '/NH'], { timeout: 10000 }).catch(() => ({ stdout: '' }));
+      if (String(check.stdout || '').includes(String(numericPid))) throw Object.assign(new Error('Process could not be stopped.'), { statusCode: 500 });
+    }
+    return { pid: numericPid, name: target.name, stopped: true, at: new Date().toISOString() };
   }
 
   async function checkAndroidResources() { return readAndroidResources(); }
@@ -447,7 +467,7 @@ function createResourceManagerService({
     };
   }
 
-  return { getSnapshot, checkAndroidResources, getStorageRoots, listDirectory, scanFiles };
+  return { getSnapshot, checkAndroidResources, getStorageRoots, listDirectory, scanFiles, stopProcess };
 }
 
 module.exports = { createResourceManagerService, parseMeminfo, parseAndroidStorage, parseAndroidBattery, classifyProcess, within };

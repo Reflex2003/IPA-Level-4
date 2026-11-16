@@ -1,21 +1,29 @@
 'use strict';
-const { readJson, replaceJson } = require('./json-store');
+const fs = require('node:fs');
 
 function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
   const devices = new Map();
   let loadPromise = null;
 
-  async function load() {
-    if (!filePath) return;
-    const data = await readJson(filePath, { devices: [] });
-    devices.clear();
-    for (const device of data.devices || []) devices.set(device.id, device);
+  function load() {
+    if (!filePath) return Promise.resolve();
+    try {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const data = JSON.parse(raw);
+      devices.clear();
+      for (const device of (data && data.devices) || []) devices.set(device.id, device);
+    } catch { /* no file or invalid */ }
+    return Promise.resolve();
   }
-  if (filePath) loadPromise = load().catch(() => {});
+  if (filePath) loadPromise = load();
 
   function persist() {
     if (!filePath) return;
-    replaceJson(filePath, { devices: [...devices.values()] }).catch(() => {});
+    try {
+      const dir = require('node:path').dirname(filePath);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(filePath, JSON.stringify({ devices: [...devices.values()] }, null, 2));
+    } catch { /* best effort */ }
   }
 
   function register({ id, name, type, platform, connectionType, endpoint, capabilities = [], resources = {}, trust, status, permissions = [], linked } = {}) {
@@ -32,6 +40,7 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
       resources: resources && typeof resources === 'object' ? { ...(existing?.resources || {}), ...resources } : (existing?.resources || {}),
       trust: trust || existing?.trust || 'unverified',
       status: status || existing?.status || 'offline',
+      mediaAccess: typeof mediaAccess === 'boolean' ? mediaAccess : (existing?.mediaAccess ?? false),
       lastSeen: existing?.lastSeen || null,
       permissions: Array.isArray(permissions) ? [...permissions] : (existing?.permissions || []),
       linked: typeof linked === 'boolean' ? linked : Boolean(existing?.linked),

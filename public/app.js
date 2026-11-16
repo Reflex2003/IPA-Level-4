@@ -2,6 +2,8 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let csrfToken = '';
 let conversationId = `browser-${crypto.randomUUID()}`;
+const navHistory = [];
+let isNavigatingBack = false;
 let cameraStream = null;
 let capturedPhotoBlob = null;
 let capturedPhotoUrl = null;
@@ -94,11 +96,37 @@ function make(tag, className, text) { const element = document.createElement(tag
 function navigate(name) {
   const view = $(`#view-${name}`);
   if (!view) return;
+  if (!isNavigatingBack) {
+    const current = navHistory.length ? navHistory[navHistory.length - 1] : null;
+    if (current !== name) navHistory.push(name);
+  }
   $$('.view').forEach((item) => item.classList.toggle('active', item === view));
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
+  $$('.bottom-nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $('#view-title').textContent = $(`.nav-item[data-view="${name}"]`)?.textContent || 'Dashboard';
   history.replaceState(null, '', `#${name}`);
+  updateBackButton(name);
   loadView(name).catch((error) => showNotice(error.message, 'error'));
+}
+
+function goBack() {
+  const searchPanel = $('#search-results');
+  if (searchPanel && !searchPanel.hidden) { searchPanel.hidden = true; return true; }
+  if (navHistory.length > 1) {
+    isNavigatingBack = true;
+    navHistory.pop();
+    const prev = navHistory[navHistory.length - 1];
+    navigate(prev);
+    isNavigatingBack = false;
+    return true;
+  }
+  return false;
+}
+
+function updateBackButton(name) {
+  const btn = $('#back-button');
+  if (!btn) return;
+  btn.hidden = (navHistory.length <= 1 && name === 'dashboard');
 }
 
 async function loadView(name) {
@@ -117,9 +145,13 @@ async function loadView(name) {
   if (name === 'device-mesh') await loadDeviceMesh();
   if (name === 'media') await loadMedia();
   if (name === 'handoff') await loadHandoff();
+  if (name === 'access-permissions') await loadAccessPermissions();
+  if (name === 'device-bridge') await loadDeviceBridge();
+  if (name === 'compute') await loadCompute();
+  if (name === 'model-agent-manager') await loadModelAgentManager();
   if (name === 'models') await loadModels();
   if (name === 'plugins') await loadPlugins();
-  if (name === 'security') await loadCapabilities();
+  if (name === 'security') { await loadCapabilities(); await loadDevicePermissions(); await loadSecurityGuardian(); try { const data = await api('/api/device-mesh'); const sel = $('#perm-device-id'); sel.replaceChildren(); data.devices.forEach((d) => { const o = make('option', '', d.name); o.value = d.id; sel.append(o); }); if (!data.devices.length) sel.append(make('option', '', 'No devices')); } catch { /* ignore */ } }
   if (name === 'diagnostics') await loadDiagnostics();
   if (name === 'resource-manager') await loadStorageRoots();
   if (name === 'project-zero') await loadProjectZeroGates();
@@ -127,6 +159,12 @@ async function loadView(name) {
 }
 
 async function loadOverview() {
+  // This Device badge
+  const badge = $('#this-device-badge');
+  if (badge) {
+    const ctx = window.IPA_DEVICE_CONTEXT || ( /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ? 'phone' : 'laptop' );
+    badge.textContent = ctx === 'phone' ? 'This Device: Phone' : 'This Device: Laptop';
+  }
   const data = await api('/api/overview');
   const resources = data.resources;
   $('#cpu-value').textContent = `${resources.cpuPercent ?? '—'}%`;
@@ -196,10 +234,12 @@ $('#chat-form').addEventListener('submit', async (event) => {
   addChatBubble(message, 'user');
   input.value = '';
   $('#chat-status').textContent = 'Thinking locally…';
+  avatarThinking();
   try {
     const result = await api('/api/chat', { method: 'POST', body: { message, conversationId } });
     renderUnderstanding(result.understanding);
     renderChatAudit(result.understanding);
+    avatarSpeaking();
     result.results.forEach((item) => {
       addChatBubble(item.answer);
       if (item.result && Array.isArray(item.result)) item.result.slice(0, 8).forEach((entry) => addChatBubble(`${entry.title || entry.key || 'Result'}${entry.status ? ` · ${entry.status}` : ''}`, 'result'));
@@ -207,7 +247,8 @@ $('#chat-form').addEventListener('submit', async (event) => {
       else if (item.result?.memory) addChatBubble(`Memory: ${item.result.memory.usedPercent}% used; ${bytes(item.result.memory.freeBytes)} free.`, 'result');
     });
     $('#chat-status').textContent = result.memory;
-  } catch (error) { addChatBubble(error.message, 'error'); $('#chat-status').textContent = 'No action was taken.'; }
+  } catch (error) { addChatBubble(error.message, 'error'); $('#chat-status').textContent = 'No action was taken.'; avatarError(); }
+  setTimeout(() => avatarIdle(), 2000);
 });
 
 $('#clear-chat').addEventListener('click', async () => {
@@ -430,55 +471,37 @@ async function loadKnowledge() {
 
 async function loadEntertainment() {
   const query = $('#entertainment-query').value.trim();
-  const kind = $('#entertainment-kind').value;
   const root = $('#entertainment-results'); root.replaceChildren();
   if (!query) { root.classList.add('empty-state'); root.textContent = 'Type a title, artist, or keyword, then press Search.'; return; }
-  $('#entertainment-status').textContent = 'Searching authorized storefront data…';
+  $('#entertainment-status').textContent = 'Searching all sources (local, devices, online)…';
   try {
-    const params = new URLSearchParams({ q: query, kind, limit: '12' });
-    const data = await api(`/api/entertainment/search?${params}`);
-    root.classList.toggle('empty-state', !data.results.length);
-    if (!data.results.length) { root.textContent = 'No results found. Try a different title or keyword.'; $('#entertainment-status').textContent = 'Search complete. No matches returned.'; return; }
-    data.results.forEach((item) => {
+    const params = new URLSearchParams({ q: query });
+    const data = await api(`/api/media/search?${params}`);
+    const all = [...data.local, ...data.devices, ...data.online];
+    root.classList.toggle('empty-state', !all.length);
+    if (!all.length) { root.textContent = 'No results found.'; $('#entertainment-status').textContent = 'No matches.'; return; }
+    all.forEach((item) => {
       const card = make('article', 'record-card');
       const heading = make('div', 'record-heading');
-      heading.append(make('span', 'state-pill', item.kind), make('time', 'muted', item.year || '—'));
+      const sourceLabel = item.sourceLabel || item.source || 'unknown';
+      heading.append(make('span', 'state-pill', sourceLabel), make('time', 'muted', item.type || '—'));
       const body = document.createElement('div');
-      if (item.artwork) {
-        const image = document.createElement('img');
-        image.src = item.artwork;
-        image.alt = `${item.title} artwork`;
-        image.loading = 'lazy';
-        image.style.maxWidth = '96px';
-        image.style.borderRadius = '8px';
-        body.append(image);
-      }
-      body.append(make('strong', '', item.title));
-      body.append(make('p', 'muted', item.creator || 'Unknown creator'));
-      if (item.album && item.album !== item.title) body.append(make('p', 'tiny muted', `Album: ${item.album}`));
-      if (item.genre) body.append(make('p', 'tiny muted', `Genre: ${item.genre}${item.rating ? ` · ${item.rating}` : ''}`));
+      body.append(make('strong', '', item.title || item.filename || 'Untitled'));
+      if (item.subtitle) body.append(make('p', 'muted', item.subtitle));
+      if (item.path) body.append(make('p', 'tiny muted', item.path));
       const actions = make('div', 'record-actions');
-      if (item.storeUrl) {
-        const link = make('a', 'button button--quiet', 'Open original source');
-        link.href = item.storeUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        actions.append(link);
+      if (item.path) {
+        const open = make('button', 'button button--quiet', 'Open'); open.type = 'button';
+        open.addEventListener('click', () => showNotice(`Opening ${item.title}…`));
+        actions.append(open);
       }
-      const favourite = make('button', 'text-button', 'Save favourite');
-      favourite.type = 'button';
-      favourite.addEventListener('click', () => {
-        const key = 'ipa-entertainment-favourites';
-        const list = JSON.parse(localStorage.getItem(key) || '[]');
-        if (!list.some((entry) => entry.kind === item.kind && entry.id === item.id)) {
-          list.unshift({ kind: item.kind, id: item.id, title: item.title, creator: item.creator, storeUrl: item.storeUrl });
-          localStorage.setItem(key, JSON.stringify(list.slice(0, 50)));
-          showNotice('Saved as a favourite on this browser.');
-        } else showNotice('Already in favourites.');
-      });
-      actions.append(favourite);
+      if (item.sourceLabel === 'iTunes' && item.path) {
+        const link = make('a', 'button button--quiet', 'Open source'); link.href = item.path; link.target = '_blank'; link.rel = 'noopener noreferrer'; actions.append(link);
+      }
       card.append(heading, body, actions);
       root.append(card);
     });
-    $('#entertainment-status').textContent = `Found ${data.results.length} result(s) from ${data.source}.`;
+    $('#entertainment-status').textContent = `Found ${all.length} result(s): ${data.local.length} local, ${data.devices.length} device, ${data.online.length} online.`;
   } catch (error) {
     root.classList.add('empty-state');
     root.textContent = error.message;
@@ -489,6 +512,33 @@ async function loadEntertainment() {
 
 $('#entertainment-search').addEventListener('click', () => loadEntertainment().catch((error) => showNotice(error.message, 'error')));
 $('#entertainment-query').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); loadEntertainment().catch((error) => showNotice(error.message, 'error')); } });
+
+$('#mb-save').addEventListener('click', async () => {
+  const baseUrl = $('#mb-baseurl').value.trim();
+  const username = $('#mb-username').value.trim();
+  const password = $('#mb-password').value;
+  if (!baseUrl || !username || !password) { showNotice('Base URL, username, and password are required.', 'error'); return; }
+  try {
+    await api('/api/media/credentials', { method: 'POST', body: { service: 'moviebox', credentials: { baseUrl, username, password } } });
+    $('#mb-status').textContent = 'MovieBox credentials saved in server memory.';
+    showNotice('MovieBox credentials saved.');
+  } catch (error) { showNotice(error.message, 'error'); }
+});
+$('#mb-test').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/media/services');
+    $('#mb-status').textContent = `MovieBox configured: ${data.movieBox}. Apple Music configured: ${data.appleMusic}.`;
+  } catch (error) { showNotice(error.message, 'error'); }
+});
+
+$('#media-scan-btn').addEventListener('click', async () => {
+  try {
+    const roots = await api('/api/resource-manager/storage-roots');
+    if (!roots.folders.length) { showNotice('No approved folders.', 'error'); return; }
+    const result = await api('/api/media/index/scan', { method: 'POST', body: { path: roots.folders[0].path } });
+    showNotice(`Scanned ${result.scanned} media files. Total: ${result.stats.total}.`);
+  } catch (error) { showNotice(error.message, 'error'); }
+});
 
 async function loadKnowledgeGraph() {
   const data = await api('/api/knowledge-graph/nodes');
@@ -581,6 +631,89 @@ $('#mesh-form').addEventListener('submit', async (event) => {
 });
 $('#refresh-mesh').addEventListener('click', () => loadDeviceMesh().catch((error) => showNotice(error.message, 'error')));
 
+async function loadAccessPermissions() {
+  const perm = await api('/api/permission-engine'); const root = $('#perm-engine-list'); root.replaceChildren(); root.classList.toggle('empty-state', !perm.capabilities.length);
+  perm.capabilities.forEach((c) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', c.capabilityId), make('p', 'muted', `level ${c.level} · ${c.scope}`)); root.append(card); });
+  const trust = await api('/api/trust'); const troot = $('#trust-list'); troot.replaceChildren(); troot.classList.toggle('empty-state', !trust.entities.length);
+  trust.entities.forEach((e) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', e.entityId), make('p', 'muted', e.state)); troot.append(card); });
+  const ledger = await api('/api/audit-ledger'); const lroot = $('#audit-ledger-list'); lroot.replaceChildren(); lroot.classList.toggle('empty-state', !ledger.entries.length);
+  ledger.entries.forEach((e) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', e.action), make('p', 'tiny muted', `${e.user} · ${e.device} · ${formatTime(e.timestamp)}`)); lroot.append(card); });
+  $('#audit-ledger-verify').textContent = ledger.verification.ok ? `Audit chain verified (${ledger.verification.count} entries).` : `Audit chain BROKEN at ${ledger.verification.brokenAt}.`;
+  const bt = await api('/api/fastest-bluetooth'); $('#fastest-bt-toggle').checked = bt.enabled;
+  const btlist = $('#fastest-bt-list'); btlist.replaceChildren(); btlist.classList.toggle('empty-state', !bt.devices.length);
+  bt.devices.forEach((d) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', d.name), make('p', 'muted', `priority ${d.priority} · ${d.trusted ? 'trusted' : 'untrusted'}`)); btlist.append(card); });
+}
+$('#fastest-bt-toggle').addEventListener('change', async (event) => {
+  try { await api('/api/fastest-bluetooth', { method: 'POST', body: { enabled: event.target.checked } }); showNotice('Fastest Bluetooth updated.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-perm-engine').addEventListener('click', () => loadAccessPermissions().catch((error) => showNotice(error.message, 'error')));
+$('#refresh-audit-ledger').addEventListener('click', () => loadAccessPermissions().catch((error) => showNotice(error.message, 'error')));
+
+async function loadDeviceBridge() {
+  const data = await api('/api/device-bridge'); const root = $('#device-bridge-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.devices.length);
+  if (!data.devices.length) { root.textContent = 'No devices registered.'; return; }
+  data.devices.forEach((d) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${d.name} · ${d.type}`), make('p', 'muted', `${d.connectionState} · ${d.trust} · ${d.platform}`), make('p', 'tiny muted', `Capabilities: ${d.capabilities.join(', ') || 'none'}`));
+    root.append(card);
+  });
+}
+$('#device-bridge-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api('/api/device-bridge/register', { method: 'POST', body }); event.currentTarget.reset(); await loadDeviceBridge(); showNotice('Device registered in bridge.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-device-bridge').addEventListener('click', () => loadDeviceBridge().catch((error) => showNotice(error.message, 'error')));
+
+async function loadCompute() {
+  const data = await api('/api/compute'); const root = $('#compute-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.nodes.length);
+  if (!data.nodes.length) { root.textContent = 'No compute nodes registered.'; return; }
+  data.nodes.forEach((n) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', `${n.name} · ${n.platform}`), make('p', 'muted', `RAM ${n.resources?.ramMb || '?'} MB · ${n.status}`), make('p', 'tiny muted', `Capabilities: ${n.capabilities.join(', ') || 'none'}`));
+    root.append(card);
+  });
+}
+$('#compute-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget);
+  const body = { id: form.get('id'), name: form.get('name'), platform: form.get('platform'), resources: { ramMb: Number(form.get('ramMb') || 0) }, capabilities: [] };
+  try { await api('/api/compute/register', { method: 'POST', body }); event.currentTarget.reset(); await loadCompute(); showNotice('Compute node registered.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-compute').addEventListener('click', () => loadCompute().catch((error) => showNotice(error.message, 'error')));
+
+async function loadModelAgentManager() {
+  const models = await api('/api/model-agent-manager/models'); const mroot = $('#mam-models'); mroot.replaceChildren(); mroot.classList.toggle('empty-state', !models.models.length);
+  if (!models.models.length) mroot.textContent = 'No models registered.';
+  models.models.forEach((m) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', `${m.name} · ${m.mode}`), make('p', 'muted', `${m.device || '?'} · ${m.runtime} · ctx ${m.contextSize}`), make('p', 'tiny muted', `endpoint: ${m.endpoint || 'none'} · status: ${m.status}`)); mroot.append(card); });
+  const agents = await api('/api/model-agent-manager/agents'); const aroot = $('#mam-agents'); aroot.replaceChildren(); aroot.classList.toggle('empty-state', !agents.agents.length);
+  if (!agents.agents.length) aroot.textContent = 'No agents.';
+  agents.agents.forEach((a) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', `${a.name} · ${a.role}`), make('p', 'muted', `model: ${a.modelId || 'none'} · ${a.status}`)); aroot.append(card); });
+}
+$('#mam-model-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget);
+  const body = { id: form.get('id'), name: form.get('name'), mode: form.get('mode'), device: form.get('device'), endpoint: form.get('endpoint'), contextSize: Number(form.get('contextSize') || 4096), capabilities: [], runtime: 'remote', provider: 'remote' };
+  try { await api('/api/model-agent-manager/models', { method: 'POST', body }); event.currentTarget.reset(); await loadModelAgentManager(); showNotice('Model registered.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#mam-agent-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget);
+  const body = { id: form.get('id'), name: form.get('name'), role: form.get('role'), modelId: form.get('modelId'), tools: [], permissions: [] };
+  try { await api('/api/model-agent-manager/agents', { method: 'POST', body }); event.currentTarget.reset(); await loadModelAgentManager(); showNotice('Agent registered.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#mam-select-model').addEventListener('click', async () => {
+  try { const data = await api('/api/model-agent-manager/select-model', { method: 'POST', body: { taskType: 'general' } }); $('#mam-selection').textContent = data.model ? `Selected model: ${data.model.name} (${data.model.id})` : 'No available model.'; }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#mam-select-agent').addEventListener('click', async () => {
+  try { const data = await api('/api/model-agent-manager/select-agent', { method: 'POST', body: { taskType: 'general' } }); $('#mam-selection').textContent = data.agent ? `Selected agent: ${data.agent.name} (${data.agent.id})` : 'No agent.'; }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#refresh-mam-models').addEventListener('click', () => loadModelAgentManager().catch((error) => showNotice(error.message, 'error')));
+$('#refresh-mam-agents').addEventListener('click', () => loadModelAgentManager().catch((error) => showNotice(error.message, 'error')));
+
 async function registerCompanionDevice() {
   const existing = localStorage.getItem('ipa-companion-id');
   const id = existing || `companion-${navigator.userAgent.slice(0, 24).replace(/[^a-z0-9]/gi, '').toLowerCase() || 'browser'}-${Math.random().toString(36).slice(2, 6)}`;
@@ -649,10 +782,74 @@ async function loadPlugins() {
   plugins.forEach((plugin) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', plugin.name), make('p', 'muted', `Permissions: ${plugin.permissions.join(', ')}`), make('p', 'tiny muted', `${plugin.trust} · ${plugin.extensibility}`)); root.append(card); });
 }
 
+$('#enable-high-risk').addEventListener('click', async () => {
+  if (!window.confirm('Enable ALL high-risk capabilities? This reduces security. Type confirmation next.')) return;
+  const phrase = window.prompt('Type exactly: ENABLE HIGH RISK');
+  if (phrase !== 'ENABLE HIGH RISK') { showNotice('Confirmation phrase did not match.', 'error'); return; }
+  try { await api('/api/permissions/enable-high-risk', { method: 'POST', body: { confirm: true, phrase } }); await loadCapabilities(); showNotice('High-risk capabilities enabled. Reset on server restart.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#disable-high-risk').addEventListener('click', async () => {
+  if (!window.confirm('Disable all high-risk capabilities?')) return;
+  try { await api('/api/permissions/disable-high-risk', { method: 'POST', body: { confirm: true } }); await loadCapabilities(); showNotice('High-risk capabilities disabled.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#reset-high-risk').addEventListener('click', async () => {
+  if (!window.confirm('Reset high-risk capabilities to defaults?')) return;
+  try { await api('/api/permissions/reset-high-risk', { method: 'POST', body: { confirm: true } }); await loadCapabilities(); showNotice('High-risk capabilities reset.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
 async function loadCapabilities() {
   const { capabilities } = await api('/api/capabilities'); const root = $('#capability-list'); root.replaceChildren();
   capabilities.forEach((capability) => { const row = make('div', 'permission-row'); const desc = document.createElement('div'); desc.append(make('strong', '', capability.id), make('p', 'tiny muted', `Risk level: ${capability.risk}`)); row.append(desc, make('span', `pill ${capability.enabled ? 'pill--green' : 'pill--amber'}`, capability.enabled ? 'Enabled' : 'Disabled')); root.append(row); });
 }
+async function loadDevicePermissions() {
+  const data = await api('/api/device-permissions'); const list = $('#perm-list'); list.replaceChildren(); list.classList.toggle('empty-state', !data.devices.length);
+  if (!data.devices.length) list.textContent = 'No device permission records yet.';
+  data.devices.forEach((d) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', d.deviceId), make('p', 'muted', `${d.level} · ${d.revoked ? 'REVOKED' : 'active'}`));
+    list.append(card);
+  });
+}
+$('#perm-set').addEventListener('click', async () => {
+  const deviceId = $('#perm-device-id').value; const level = $('#perm-level').value;
+  if (!deviceId) { showNotice('Select a device first.', 'error'); return; }
+  try { await api('/api/device-permissions/set', { method: 'POST', body: { deviceId, level } }); await loadDevicePermissions(); showNotice('Permission level set.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#perm-revoke').addEventListener('click', async () => {
+  const deviceId = $('#perm-device-id').value;
+  if (!deviceId) { showNotice('Select a device first.', 'error'); return; }
+  try { await api('/api/device-permissions/revoke', { method: 'POST', body: { deviceId, reason: 'revoked by user' } }); await loadDevicePermissions(); showNotice('Device access revoked.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+async function loadSecurityGuardian() {
+  const data = await api('/api/security-guardian'); const root = $('#security-guardian-list'); root.replaceChildren(); root.classList.toggle('empty-state', !data.events.length);
+  if (!data.events.length) { root.textContent = 'No security events recorded.'; return; }
+  data.events.forEach((e) => {
+    const card = make('article', 'record-card');
+    card.append(make('div', 'record-heading'), make('strong', '', e.type), make('p', 'muted', e.detail || e.deviceId || ''), make('p', 'tiny muted', `${e.severity} · ${formatTime(e.at)}`));
+    root.append(card);
+  });
+}
+$('#refresh-security-guardian').addEventListener('click', () => loadSecurityGuardian().catch((error) => showNotice(error.message, 'error')));
+$('#enable-media-access').addEventListener('click', async () => {
+  if (!window.confirm('Grant IPA access to local media files?')) return;
+  try { await api('/api/permissions/grant', { method: 'POST', body: { capability: 'media.file.access', confirm: true } }); $('#media-access-status').textContent = 'Media & File Access granted.'; await loadCapabilities(); showNotice('Media access granted.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#disable-media-access').addEventListener('click', async () => {
+  if (!window.confirm('Revoke media & file access?')) return;
+  try { await api('/api/permissions/revoke-cap', { method: 'POST', body: { capability: 'media.file.access', confirm: true } }); $('#media-access-status').textContent = 'Media & File Access revoked.'; await loadCapabilities(); showNotice('Media access revoked.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
+$('#perm-restore').addEventListener('click', async () => {
+  const deviceId = $('#perm-device-id').value;
+  if (!deviceId) { showNotice('Select a device first.', 'error'); return; }
+  try { await api('/api/device-permissions/restore', { method: 'POST', body: { deviceId } }); await loadDevicePermissions(); showNotice('Device access restored.'); }
+  catch (error) { showNotice(error.message, 'error'); }
+});
 
 async function loadDiagnostics() {
   const [result, events] = await Promise.all([api('/api/diagnostics'), api('/api/events')]); const root = $('#diagnostic-list'); root.replaceChildren(); root.classList.remove('empty-state');
@@ -680,7 +877,7 @@ function renderResourceSnapshot(data) {
   (host.batteries || []).forEach((battery) => root.append(detailLine('Battery', `${battery.percentage ?? battery.chargePercent ?? '—'}% · ${battery.chargingState ?? battery.status ?? 'state unavailable'} · ${battery.temperatureC ?? '—'}°C · ${battery.voltageMv ?? '—'} mV · capacity ${battery.capacityMwh ?? 'unknown'} mWh`)));
   const processes = $('#process-list'); processes.replaceChildren(); processes.classList.toggle('empty-state', !host.processes.items.length);
   if (!host.processes.items.length) processes.textContent = host.processes.note || 'Process inventory is unavailable.';
-  host.processes.items.forEach((item) => { const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('strong', '', item.name), make('span', 'state-pill state-pill--warning', item.classification)); card.append(heading, make('p', 'muted', `PID ${item.pid ?? '—'} · CPU ${item.cpuPercent ?? 'warming up'}% · RAM ${bytes(item.memoryBytes)} · Stop action ${item.stopAction}`)); processes.append(card); });
+  host.processes.items.forEach((item) => { const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('strong', '', item.name), make('span', 'state-pill state-pill--warning', item.classification)); card.append(heading, make('p', 'muted', `PID ${item.pid ?? '—'} · CPU ${item.cpuPercent ?? 'warming up'}% · RAM ${bytes(item.memoryBytes)} · Stop action ${item.stopAction}`)); if (item.stopAction === 'confirm-to-stop') { const stop = make('button', 'text-button text-button--danger', 'Stop process'); stop.type = 'button'; stop.addEventListener('click', async () => { if (!window.confirm(`Stop ${item.name} (PID ${item.pid})?`)) return; try { await api('/api/resource-manager/process/stop', { method: 'POST', body: { pid: item.pid, confirm: true } }); showNotice(`Stopped ${item.name}.`); await refreshResourceManager(); } catch (error) { showNotice(error.message, 'error'); } }); card.append(stop); } processes.append(card); });
 }
 
 async function refreshResourceManager() { const data = await api('/api/resource-manager'); renderResourceSnapshot(data); }
@@ -925,6 +1122,22 @@ function stopCamera() {
 $('#stop-camera').addEventListener('click', stopCamera);
 window.addEventListener('pagehide', stopCamera);
 
+function setAvatarState(state) {
+  const avatar = $('#ipa-avatar');
+  if (!avatar) return;
+  avatar.className = `avatar avatar--hero avatar--${state}`;
+  // keep hero class
+  avatar.classList.add('avatar--hero');
+}
+// Hook avatar into chat flow
+const _origAddChatBubble = addChatBubble;
+// Patch chat submit to set thinking/speaking
+function avatarThinking() { setAvatarState('thinking'); }
+function avatarSpeaking() { setAvatarState('speaking'); }
+function avatarListening() { setAvatarState('listening'); }
+function avatarIdle() { setAvatarState('neutral'); }
+function avatarError() { setAvatarState('concerned'); }
+
 function shapeMouth(text) {
   const first = (text.match(/[a-z]/i)?.[0] || '').toLowerCase();
   const shape = 'aei'.includes(first) ? 'wide' : 'ou'.includes(first) ? 'round' : 'open';
@@ -944,6 +1157,9 @@ $('#speak-avatar').addEventListener('click', () => {
 $('#stop-avatar').addEventListener('click', () => { window.speechSynthesis?.cancel(); resetMouth(); $('#speech-status').textContent = 'Speech stopped.'; });
 
 $$('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
+$('#back-button').addEventListener('click', () => { if (!goBack()) window.history.back(); });
+window.addEventListener('popstate', (event) => { if (navHistory.length > 1) { event.preventDefault(); goBack(); } });
+$$('.bottom-nav-item').forEach((button) => button.addEventListener('click', () => { $$('.bottom-nav-item').forEach((b) => b.classList.toggle('active', b === button)); navigate(button.dataset.view); }));
 $$('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
 window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'dashboard'));
 function applyTheme(theme) {
@@ -953,6 +1169,15 @@ function applyTheme(theme) {
 }
 const savedTheme = localStorage.getItem('ipa-theme') || 'midnight';
 applyTheme(savedTheme);
+
+// Device context detection
+(function detectDeviceContext() {
+  const ua = navigator.userAgent || '';
+  const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) && !/Windows NT/i.test(ua);
+  document.body.dataset.deviceContext = isPhone ? 'phone' : 'laptop';
+  // expose for debugging
+  window.IPA_DEVICE_CONTEXT = isPhone ? 'phone' : 'laptop';
+})();
 $('#theme-select').value = savedTheme;
 $('#theme-select').addEventListener('change', (event) => applyTheme(event.target.value));
 const NAV_MODE_KEY = 'ipa-nav-mode';
@@ -982,9 +1207,121 @@ $('#privacy-mode').addEventListener('change', (event) => {
   showNotice(`Privacy mode set to ${event.target.value}.`);
 });
 function updateClock() { $('#clock').textContent = new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }); }
+
+let globalSearchTimer = null;
+let searchSelectedIndex = -1;
+let searchResults = [];
+
+function renderSearchResults(results) {
+  const panel = $('#search-results');
+  panel.replaceChildren();
+  if (!results || results.length === 0) {
+    const empty = make('div', 'search-empty', 'No matching IPA capability found.');
+    panel.append(empty);
+    panel.hidden = false;
+    return;
+  }
+  // Group by category
+  const groups = {};
+  results.forEach((r) => { const cat = r.category || 'other'; if (!groups[cat]) groups[cat] = []; groups[cat].push(r); });
+  Object.keys(groups).forEach((cat) => {
+    const group = make('div', 'search-group');
+    group.append(make('div', 'search-group-label', cat.toUpperCase()));
+    groups[cat].forEach((r, idx) => {
+      const globalIdx = results.indexOf(r);
+      const row = make('div', 'search-result', '');
+      row.dataset.index = globalIdx;
+      const icon = make('span', 'search-result-icon', r.icon || '•');
+      const info = document.createElement('div');
+      info.className = 'search-result-info';
+      info.append(make('div', 'search-result-title', r.title));
+      info.append(make('div', 'search-result-subtitle', r.subtitle || ''));
+      const arrow = make('span', 'search-result-arrow', '→');
+      row.append(icon, info, arrow);
+      row.addEventListener('click', () => executeSearchResult(r));
+      row.addEventListener('mouseenter', () => { searchSelectedIndex = globalIdx; updateSearchSelection(); });
+      group.append(row);
+    });
+    panel.append(group);
+  });
+  panel.hidden = false;
+}
+
+function updateSearchSelection() {
+  const rows = $$('#search-results .search-result');
+  rows.forEach((row, i) => {
+    row.classList.toggle('search-result--selected', i === searchSelectedIndex);
+  });
+  if (searchSelectedIndex >= 0 && rows[searchSelectedIndex]) {
+    rows[searchSelectedIndex].scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function executeSearchResult(r) {
+  const panel = $('#search-results');
+  panel.hidden = true;
+  searchSelectedIndex = -1;
+  if (r.action === 'navigate' && r.target) {
+    navigate(r.target);
+  } else if (r.action === 'open' && r.target) {
+    showNotice(`Opening ${r.title}…`);
+  } else {
+    showNotice(`${r.title}: ${r.subtitle || ''}`);
+  }
+}
+
+$('#global-search').addEventListener('input', () => {
+  clearTimeout(globalSearchTimer);
+  const q = $('#global-search').value.trim();
+  if (q.length < 2) { $('#search-results').hidden = true; searchResults = []; return; }
+  globalSearchTimer = setTimeout(async () => {
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      searchResults = data.results || [];
+      renderSearchResults(searchResults);
+    } catch (error) { /* ignore */ }
+  }, 200);
+});
+
+$('#global-search').addEventListener('focus', () => {
+  if (searchResults.length) $('#search-results').hidden = false;
+});
+
+$('#global-search').addEventListener('keydown', (event) => {
+  const panel = $('#search-results');
+  if (panel.hidden) return;
+  const rows = $$('#search-results .search-result');
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    searchSelectedIndex = Math.min(searchSelectedIndex + 1, rows.length - 1);
+    if (searchSelectedIndex < 0) searchSelectedIndex = 0;
+    updateSearchSelection();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    searchSelectedIndex = Math.max(searchSelectedIndex - 1, 0);
+    updateSearchSelection();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (searchSelectedIndex >= 0 && searchResults[searchSelectedIndex]) {
+      executeSearchResult(searchResults[searchSelectedIndex]);
+    }
+  } else if (event.key === 'Escape') {
+    panel.hidden = true;
+    searchSelectedIndex = -1;
+  }
+});
+
+document.addEventListener('click', (event) => {
+  const container = $('.search-container');
+  if (container && !container.contains(event.target)) {
+    $('#search-results').hidden = true;
+    searchSelectedIndex = -1;
+  }
+});
 updateClock(); setInterval(updateClock, 30000); setInterval(() => pollReminders(), 30000);
 
 function showConnectionIssue() {
+  setAvatarState('offline');
   const notice = $('#notice');
   const retry = make('button', 'button button--quiet', 'Retry connection');
   retry.type = 'button';

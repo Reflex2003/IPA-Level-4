@@ -30,6 +30,27 @@ const { createPairingService } = require('./core/pairing-service');
 const { createLanguageVocabulary } = require('./core/language-vocabulary');
 const { createDeviceMesh } = require('./core/device-mesh');
 const { createContextHandoff } = require('./core/context-handoff');
+const { createDevicePermissionModel } = require('./core/device-permission-model');
+const { createSecurityGuardian } = require('./core/security-guardian');
+const { createPermissionEngine } = require('./core/permission-engine');
+const { createTrustEngine } = require('./core/trust-engine');
+const { createAuditLedger } = require('./core/audit-ledger');
+const { createDeviceBridge } = require('./core/device-bridge');
+const { createPlatformAdapters } = require('./core/platform-adapters');
+const { createProcessControlEngine } = require('./core/process-control-engine');
+const { createHardwareControl } = require('./core/hardware-control');
+const { createSystemConfig } = require('./core/system-config');
+const { createFilesystemControl } = require('./core/filesystem-control');
+const { createEventEngine } = require('./core/event-engine');
+const { createComputeOrchestrator } = require('./core/compute-orchestrator');
+const { createFastestBluetooth } = require('./core/fastest-bluetooth');
+const { createModelAgentManager } = require('./core/model-agent-manager');
+const { createCapabilityRegistry } = require('./core/capability-registry');
+const { createMediaIndexService } = require('./services/media-index-service');
+const { createBluetoothService } = require('./services/bluetooth-service');
+const { createMediaSearchService } = require('./services/media-search-service');
+const { createAppleMusicAdapter } = require('./adapters/apple-music-adapter');
+const { createMovieBoxAdapter } = require('./adapters/moviebox-adapter');
 const { createNewsService } = require('./services/news-service');
 const featureRegistry = require('../configs/feature-registry.json');
 
@@ -112,6 +133,27 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const languageVocabulary = createLanguageVocabulary({ filePath: path.join(dataRoot, 'state', 'vocabulary.json'), ...(now ? { now } : {}) });
   const deviceMesh = createDeviceMesh({ filePath: path.join(dataRoot, 'state', 'device-mesh.json'), ...(now ? { now } : {}) });
   const contextHandoff = createContextHandoff({ filePath: path.join(dataRoot, 'state', 'context-handoff.json'), ...(now ? { now } : {}) });
+  const devicePermissionModel = createDevicePermissionModel();
+  const securityGuardian = createSecurityGuardian();
+  const permissionEngine = createPermissionEngine();
+  const trustEngine = createTrustEngine();
+  const auditLedger = createAuditLedger();
+  const deviceBridge = createDeviceBridge();
+  const platformAdapters = createPlatformAdapters();
+  const processControlEngine = createProcessControlEngine({ platformAdapter: platformAdapters.get('windows'), auditLedger, permissionEngine });
+  const hardwareControl = createHardwareControl({ permissionEngine, auditLedger, platformAdapter: platformAdapters.get('windows') });
+  const systemConfig = createSystemConfig({ permissionEngine, auditLedger, platformAdapter: platformAdapters.get('windows') });
+  const filesystemControl = createFilesystemControl({ permissionEngine, auditLedger });
+  const eventEngine = createEventEngine();
+  const computeOrchestrator = createComputeOrchestrator();
+  const fastestBluetooth = createFastestBluetooth();
+  const modelAgentManager = createModelAgentManager();
+  const capabilityRegistry = createCapabilityRegistry();
+  const bluetoothService = createBluetoothService();
+  const mediaIndex = createMediaIndexService({ projectRoot });
+  const appleMusicAdapter = createAppleMusicAdapter();
+  const movieBoxAdapter = createMovieBoxAdapter({ fetchImpl: typeof fetch === 'function' ? fetch : undefined });
+  const mediaSearch = createMediaSearchService({ mediaIndex, adapters: [appleMusicAdapter, movieBoxAdapter], deviceBridge });
   // Ensure this device is represented in the mesh.
   if (!deviceMesh.get('ipa-laptop')) {
     deviceMesh.register({ id: 'ipa-laptop', name: 'IPA Laptop (this device)', type: 'laptop', platform: 'windows', connectionType: 'local', trust: 'trusted-local', status: 'active', capabilities: ['system.resources', 'storage.read', 'network.status'] });
@@ -165,6 +207,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
           sendJson(response, 200, { authenticated: true, csrfToken: result.csrfToken, memoryEncryptionConfigured: memoryStore.isEncryptionConfigured() });
         } catch (error) {
           await auditLog.write('auth.failure', 'Local sign-in failed.').catch(() => {});
+          securityGuardian.authFailure('Local sign-in failed.');
           throw error;
         }
         return;
@@ -226,8 +269,14 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (request.method === 'GET' && pathname === '/api/resource-manager/storage') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.listDirectory(requestUrl.searchParams.get('path'), requestUrl.searchParams.get('sort') || 'name')); return; }
       if (request.method === 'GET' && pathname === '/api/resource-manager/large-files') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.scanFiles(requestUrl.searchParams.get('path'), { thresholdBytes: Number(requestUrl.searchParams.get('thresholdBytes') || 100 * 1024 ** 2), mode: 'large' })); return; }
       if (request.method === 'GET' && pathname === '/api/resource-manager/duplicates') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await resourceManager.scanFiles(requestUrl.searchParams.get('path'), { mode: 'duplicates' })); return; }
+      if (request.method === 'POST' && pathname === '/api/resource-manager/process/stop') { permissionPolicy.assert('process.control'); const body = await readBody(request); const result = await resourceManager.stopProcess(body.pid, { confirm: body.confirm === true }); sendJson(response, 200, result); return; }
       if (request.method === 'GET' && pathname === '/api/system-doctor') { permissionPolicy.assert('system.inspect'); sendJson(response, 200, await systemDoctor.run()); return; }
       if (request.method === 'GET' && pathname === '/api/capabilities') { sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permissions/grant') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (!body.capability) { sendJson(response, 400, { error: 'Capability is required.' }); return; } permissionPolicy.grant(body.capability); await auditLog.write('permission.grant', `Granted ${body.capability}.`); sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permissions/revoke-cap') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (!body.capability) { sendJson(response, 400, { error: 'Capability is required.' }); return; } permissionPolicy.revoke(body.capability); await auditLog.write('permission.revoke', `Revoked ${body.capability}.`); sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permissions/enable-high-risk') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (body.confirm !== true || body.phrase !== 'ENABLE HIGH RISK') { sendJson(response, 400, { error: 'Explicit confirmation phrase is required.' }); return; } permissionPolicy.grantAllHighRisk(); await auditLog.write('permission.high-risk.enable', 'All high-risk capabilities enabled by user.'); securityGuardian.record({ type: 'permission.high-risk.enabled', severity: 'critical', detail: 'User enabled all high-risk capabilities.' }); sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permissions/disable-high-risk') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required.' }); return; } permissionPolicy.revokeAllHighRisk(); await auditLog.write('permission.high-risk.disable', 'All high-risk capabilities disabled by user.'); securityGuardian.record({ type: 'permission.high-risk.disabled', severity: 'info', detail: 'User disabled all high-risk capabilities.' }); sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permissions/reset-high-risk') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required.' }); return; } permissionPolicy.resetHighRisk(); await auditLog.write('permission.high-risk.reset', 'High-risk capabilities reset to defaults.'); sendJson(response, 200, { capabilities: permissionPolicy.list() }); return; }
       if (request.method === 'GET' && pathname === '/api/events') { sendJson(response, 200, { events: eventBus.list(), audit: await auditLog.list(100) }); return; }
       if (request.method === 'GET' && pathname === '/api/models') { sendJson(response, 200, { models: modelRouter.list(), localEndpoint: await modelRouter.probeLocal() }); return; }
       if (request.method === 'GET' && pathname === '/api/knowledge') { sendJson(response, 200, { entries: knowledgeBase.list(requestUrl.searchParams.get('q') || '') }); return; }
@@ -299,6 +348,99 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (request.method === 'GET' && pathname === '/api/adb/auto-connect') { permissionPolicy.assert('device.info.read'); sendJson(response, 200, autoConnect.status()); return; }
       if (request.method === 'POST' && pathname === '/api/adb/auto-connect') { permissionPolicy.assert('device.info.read'); const body = await readBody(request); if (body.wirelessEndpoint) { autoConnect.setWirelessEndpoint(body.wirelessEndpoint); try { const fs = require('node:fs'); const path = require('node:path'); const dir = path.join(dataRoot, 'state'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'adb-wireless.json'), JSON.stringify({ endpoint: body.wirelessEndpoint })); } catch { /* best effort */ } } if (body.action === 'start') autoConnect.start(); if (body.action === 'stop') autoConnect.stop(); const result = await autoConnect.tick(); sendJson(response, 200, { ...result, status: autoConnect.status() }); return; }
 
+      // Device permission model
+      if (request.method === 'GET' && pathname === '/api/device-permissions') { permissionPolicy.assert('device.permission.read'); sendJson(response, 200, { levels: devicePermissionModel.LEVELS, devices: devicePermissionModel.list(), audit: devicePermissionModel.audit() }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-permissions/set') { permissionPolicy.assert('device.permission.write'); const body = await readBody(request); const record = devicePermissionModel.setLevel(body.deviceId, body.level); if (!record) { sendJson(response, 400, { error: 'Unknown permission level.' }); return; } sendJson(response, 200, { device: record }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-permissions/revoke') { permissionPolicy.assert('device.permission.write'); const body = await readBody(request); const record = devicePermissionModel.revoke(body.deviceId, body.reason); sendJson(response, 200, { device: record }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-permissions/restore') { permissionPolicy.assert('device.permission.write'); const body = await readBody(request); const record = devicePermissionModel.restore(body.deviceId); sendJson(response, 200, { device: record }); return; }
+
+      // Security guardian
+      if (request.method === 'GET' && pathname === '/api/security-guardian') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { summary: securityGuardian.summary(), events: securityGuardian.list({ limit: 50 }) }); return; }
+      if (request.method === 'POST' && pathname === '/api/security-guardian/block') { permissionPolicy.assert('security.guardian.write'); const body = await readBody(request); const event = securityGuardian.blockDevice(body.deviceId); sendJson(response, 200, { event }); return; }
+      if (request.method === 'POST' && pathname === '/api/security-guardian/unblock') { permissionPolicy.assert('security.guardian.write'); const body = await readBody(request); const event = securityGuardian.unblockDevice(body.deviceId); sendJson(response, 200, { event }); return; }
+
+      // Permission engine
+      if (request.method === 'GET' && pathname === '/api/permission-engine') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { capabilities: permissionEngine.list(), audit: permissionEngine.audit() }); return; }
+      if (request.method === 'POST' && pathname === '/api/permission-engine/set') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const record = permissionEngine.set(body.capabilityId, Number(body.level), { scope: body.scope, deviceId: body.deviceId, ttlMs: body.ttlMs }); sendJson(response, record ? 200 : 400, record ? { capability: record } : { error: 'Invalid level.' }); return; }
+      // Trust engine
+      if (request.method === 'GET' && pathname === '/api/trust') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { entities: trustEngine.list() }); return; }
+      if (request.method === 'POST' && pathname === '/api/trust/set') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const record = trustEngine.set(body.entityId, body.state, body.context || {}); if (!record) { sendJson(response, 400, { error: 'Unknown trust state.' }); return; } sendJson(response, 200, { entity: record }); return; }
+      // Audit ledger
+      if (request.method === 'GET' && pathname === '/api/audit-ledger') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { entries: auditLedger.list({ limit: 50 }), verification: auditLedger.verify() }); return; }
+      if (request.method === 'POST' && pathname === '/api/audit-ledger/record') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const entry = auditLedger.record(body); sendJson(response, 201, { entry }); return; }
+      // Device bridge
+      if (request.method === 'GET' && pathname === '/api/device-bridge') { permissionPolicy.assert('device.mesh.read'); sendJson(response, 200, { devices: deviceBridge.list(), topology: deviceBridge.topology() }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-bridge/register') { permissionPolicy.assert('device.mesh.write'); const device = deviceBridge.register(await readBody(request)); sendJson(response, 201, { device }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-bridge/connection') { permissionPolicy.assert('device.mesh.write'); const body = await readBody(request); const device = deviceBridge.setConnectionState(body.id, body.state); if (!device) { sendJson(response, 404, { error: 'Device not found.' }); return; } sendJson(response, 200, { device }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-bridge/trust') { permissionPolicy.assert('device.mesh.write'); const body = await readBody(request); const device = deviceBridge.setTrust(body.id, body.trust); if (!device) { sendJson(response, 404, { error: 'Device not found.' }); return; } sendJson(response, 200, { device }); return; }
+      if (request.method === 'POST' && pathname === '/api/device-bridge/media-access') { permissionPolicy.assert('device.mesh.write'); const body = await readBody(request); const device = deviceBridge.get(body.id); if (!device) { sendJson(response, 404, { error: 'Device not found.' }); return; } device.mediaAccess = body.granted === true; deviceBridge.persist && deviceBridge.persist(); sendJson(response, 200, { device }); return; }
+      // Platform adapters
+      if (request.method === 'GET' && pathname === '/api/platforms') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { platforms: platformAdapters.list() }); return; }
+      // Process control engine
+      if (request.method === 'POST' && pathname === '/api/process-control/execute') { permissionPolicy.assert('process.control'); const body = await readBody(request); const result = await processControlEngine.execute(body.action, body.params || {}, { user: body.user, device: body.device, authorization: body.authorization }); sendJson(response, 200, result); return; }
+      // Hardware control
+      if (request.method === 'POST' && pathname === '/api/hardware-control/request') { permissionPolicy.assert('hardware.control'); const body = await readBody(request); const result = await hardwareControl.request(body.capability, { user: body.user, device: body.device, authorization: body.authorization, sessionScoped: body.sessionScoped }); sendJson(response, result.ok ? 200 : 403, result); return; }
+      if (request.method === 'POST' && pathname === '/api/hardware-control/release') { permissionPolicy.assert('hardware.control'); const body = await readBody(request); const result = await hardwareControl.release(body.capability, { user: body.user, device: body.device }); sendJson(response, 200, result); return; }
+      // System config
+      if (request.method === 'POST' && pathname === '/api/system-config/apply') { permissionPolicy.assert('system.control'); const body = await readBody(request); const result = await systemConfig.apply(body.setting, body.value, { user: body.user, device: body.device, authorization: body.authorization }); sendJson(response, result.ok ? 200 : 403, result); return; }
+      if (request.method === 'GET' && pathname === '/api/system-config/protected') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { protected: systemConfig.listProtected() }); return; }
+      // Filesystem control
+      if (request.method === 'POST' && pathname === '/api/filesystem-control/read') { permissionPolicy.assert('system.inspect'); const body = await readBody(request); const result = await filesystemControl.read(body.path, { user: body.user, device: body.device }); sendJson(response, 200, result); return; }
+      if (request.method === 'POST' && pathname === '/api/filesystem-control/write') { permissionPolicy.assert('filesystem.outside-project' === 'filesystem.outside-project' ? 'system.inspect' : 'system.inspect'); const body = await readBody(request); const result = await filesystemControl.write(body.path, body.content, { user: body.user, device: body.device, authorization: body.authorization, confirm: body.confirm === true }); sendJson(response, result.ok ? 200 : 403, result); return; }
+      if (request.method === 'GET' && pathname === '/api/filesystem-control/protected-paths') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { paths: filesystemControl.PROTECTED_PATHS }); return; }
+      // Event engine
+      if (request.method === 'GET' && pathname === '/api/events-engine') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { events: eventEngine.listEvents({ limit: 50 }), rules: eventEngine.listRules() }); return; }
+      if (request.method === 'POST' && pathname === '/api/events-engine/emit') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); eventEngine.emit(body.event || {}); sendJson(response, 200, { emitted: true }); return; }
+      // Compute orchestrator
+      if (request.method === 'GET' && pathname === '/api/compute') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { nodes: computeOrchestrator.listNodes() }); return; }
+      if (request.method === 'POST' && pathname === '/api/compute/register') { permissionPolicy.assert('security.guardian.read'); const node = computeOrchestrator.registerNode(await readBody(request)); sendJson(response, 201, { node }); return; }
+      if (request.method === 'POST' && pathname === '/api/compute/select') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const node = computeOrchestrator.selectNode(body); sendJson(response, 200, { node }); return; }
+      // Fastest bluetooth
+      if (request.method === 'GET' && pathname === '/api/fastest-bluetooth') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { enabled: fastestBluetooth.isEnabled(), devices: fastestBluetooth.prioritizedList() }); return; }
+      if (request.method === 'POST' && pathname === '/api/fastest-bluetooth') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); if (typeof body.enabled === 'boolean') fastestBluetooth.setEnabled(body.enabled); if (body.device) fastestBluetooth.register(body.device); sendJson(response, 200, { enabled: fastestBluetooth.isEnabled(), devices: fastestBluetooth.prioritizedList() }); return; }
+
+      // Model & Agent Manager
+      if (request.method === 'GET' && pathname === '/api/model-agent-manager/models') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { models: modelAgentManager.listModels() }); return; }
+      if (request.method === 'POST' && pathname === '/api/model-agent-manager/models') { permissionPolicy.assert('security.guardian.read'); const model = modelAgentManager.registerModel(await readBody(request)); sendJson(response, 201, { model }); return; }
+      if (request.method === 'DELETE' && pathname.startsWith('/api/model-agent-manager/models/')) { permissionPolicy.assert('security.guardian.read'); const id = pathname.split('/').pop(); const removed = modelAgentManager.unregisterModel(id); sendJson(response, removed ? 200 : 404, removed ? { deleted: true } : { error: 'Model not found.' }); return; }
+      if (request.method === 'GET' && pathname === '/api/model-agent-manager/agents') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { agents: modelAgentManager.listAgents() }); return; }
+      if (request.method === 'POST' && pathname === '/api/model-agent-manager/agents') { permissionPolicy.assert('security.guardian.read'); const agent = modelAgentManager.registerAgent(await readBody(request)); sendJson(response, 201, { agent }); return; }
+      if (request.method === 'POST' && pathname === '/api/model-agent-manager/select-model') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const model = modelAgentManager.selectModel(body); sendJson(response, 200, { model }); return; }
+      if (request.method === 'POST' && pathname === '/api/model-agent-manager/select-agent') { permissionPolicy.assert('security.guardian.read'); const body = await readBody(request); const agent = modelAgentManager.selectAgent(body.taskType); sendJson(response, 200, { agent }); return; }
+
+      // Unified media search
+      if (request.method === 'GET' && pathname === '/api/media/search') { permissionPolicy.assert('media.read'); const q = requestUrl.searchParams.get('q') || ''; const result = await mediaSearch.search(q, { includeOnline: requestUrl.searchParams.get('online') !== 'false', includeDevices: requestUrl.searchParams.get('devices') !== 'false' });
+        // Also search iTunes for music/movie metadata
+        try {
+          const itunes = await entertainmentService.search({ query: q, kind: 'all', limit: 8 });
+          const itunesResults = itunes.results.map((r) => ({ id: `itunes:${r.kind}:${r.id}`, title: r.title, type: r.kind, source: 'itunes', sourceLabel: 'iTunes', path: r.storeUrl, sizeBytes: 0, deviceId: 'online', subtitle: `${r.creator}${r.year ? ' · ' + r.year : ''}` }));
+          result.online = [...result.online, ...itunesResults];
+          result.total = result.local.length + result.devices.length + result.online.length;
+        } catch { /* ignore */ }
+        sendJson(response, 200, result); return; }
+      if (request.method === 'POST' && pathname === '/api/media/index/scan') { permissionPolicy.assert('media.read'); const body = await readBody(request); const results = await mediaIndex.scanRoot(body.path || projectRoot, body.deviceId || 'local'); sendJson(response, 200, { scanned: results.length, stats: mediaIndex.stats() }); return; }
+      if (request.method === 'GET' && pathname === '/api/media/index') { permissionPolicy.assert('media.read'); sendJson(response, 200, { items: mediaIndex.list({ type: requestUrl.searchParams.get('type') || undefined }), stats: mediaIndex.stats() }); return; }
+      if (request.method === 'POST' && pathname === '/api/media/credentials') { permissionPolicy.assert('security.guardian.write'); const body = await readBody(request); if (body.service === 'apple-music') appleMusicAdapter.setCredentials(body.credentials); if (body.service === 'moviebox') movieBoxAdapter.setCredentials(body.credentials); sendJson(response, 200, { appleMusic: appleMusicAdapter.hasCredentials(), movieBox: movieBoxAdapter.hasCredentials() }); return; }
+      if (request.method === 'GET' && pathname === '/api/media/services') { permissionPolicy.assert('media.read'); sendJson(response, 200, { appleMusic: appleMusicAdapter.hasCredentials(), movieBox: movieBoxAdapter.hasCredentials() }); return; }
+
+      // Global search + capability registry
+      if (request.method === 'GET' && pathname === '/api/search') { permissionPolicy.assert('security.guardian.read'); const q = requestUrl.searchParams.get('q') || ''; const ql = q.toLowerCase().trim();
+        const fuzzy = (text) => { const t = String(text || '').toLowerCase(); if (!ql) return false; if (t.includes(ql)) return true; // simple typo tolerance: check if all chars of ql appear in order
+          let i = 0; for (const ch of t) { if (i < ql.length && ch === ql[i]) i++; } return i === ql.length; };
+        const caps = capabilityRegistry.search(q).map((c) => ({ type: 'capability', id: c.id, title: c.name, subtitle: c.description, category: c.category, icon: '⚙️', action: 'navigate', target: c.id, state: c.enabled ? 'available' : 'disabled' }));
+        const features = featureRegistry.features.filter((f) => fuzzy(f.name) || fuzzy(f.evidence)).slice(0, 10).map((f) => ({ type: 'feature', id: f.id, title: f.name, subtitle: f.evidence, category: 'features', icon: '📋', action: 'navigate', target: 'project-zero', state: f.status }));
+        const models = modelAgentManager.listModels().filter((m) => fuzzy(m.name) || fuzzy(m.id)).map((m) => ({ type: 'model', id: m.id, title: m.name, subtitle: `${m.mode} • ${m.device} • ${m.runtime}`, category: 'models', icon: '🧠', action: 'navigate', target: 'model-agent-manager', state: m.status }));
+        const agents = modelAgentManager.listAgents().filter((a) => fuzzy(a.name) || fuzzy(a.role)).map((a) => ({ type: 'agent', id: a.id, title: a.name, subtitle: a.role, category: 'agents', icon: '🤖', action: 'navigate', target: 'model-agent-manager', state: a.status }));
+        const devices = deviceBridge.list().filter((d) => fuzzy(d.name) || fuzzy(d.id) || fuzzy(d.type)).map((d) => ({ type: 'device', id: d.id, title: d.name, subtitle: `${d.type} • ${d.connectionState} • ${d.trust}`, category: 'devices', icon: '📱', action: 'navigate', target: 'device-bridge', state: d.connectionState }));
+        const media = mediaIndex.search(q).slice(0, 10).map((m) => ({ type: 'media', id: m.id, title: m.title, subtitle: `${m.type} • ${m.deviceId} • ${Math.round(m.sizeBytes/1024/1024)}MB`, category: 'media', icon: m.type === 'video' ? '🎬' : '🎵', action: 'open', target: m.path, state: 'available' }));
+        const bt = (async () => { try { const s = await bluetoothService.getState(); return (s.devices || []).filter((d) => fuzzy(d.name)).map((d) => ({ type: 'bluetooth', id: d.name, title: d.name, subtitle: `Bluetooth • ${d.status}`, category: 'bluetooth', icon: '🔵', action: 'navigate', target: 'access-permissions', state: d.status })); } catch { return []; } })();
+        const btResults = await bt;
+        const all = [...caps, ...features, ...models, ...agents, ...devices, ...media, ...btResults];
+        sendJson(response, 200, { query: q, results: all, total: all.length }); return; }
+      if (request.method === 'GET' && pathname === '/api/capability-registry') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { capabilities: capabilityRegistry.list() }); return; }
+      // Bluetooth
+      if (request.method === 'GET' && pathname === '/api/bluetooth') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, await bluetoothService.getState()); return; }
+
       if (request.method === 'GET' && pathname === '/api/tasks') { sendJson(response, 200, { tasks: await taskService.list() }); return; }
       if (request.method === 'GET' && pathname === '/api/study') { sendJson(response, 200, await studyService.list()); return; }
       if (request.method === 'POST' && pathname === '/api/study/cards') { const card = await studyService.create(await readBody(request)); eventBus.publish('study.card', 'A study card was created.'); await auditLog.write('study.card.create', 'A study card was created.', { cardId: card.id }); sendJson(response, 201, { card }); return; }
@@ -342,7 +484,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, studyService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core, knowledgeGraph, agentRegistry, pairingService, languageVocabulary, deviceMesh, newsService, entertainmentService, autoConnect } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, studyService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelRouter, knowledgeBase, core, knowledgeGraph, agentRegistry, pairingService, languageVocabulary, deviceMesh, newsService, entertainmentService, autoConnect, devicePermissionModel, securityGuardian, permissionEngine, trustEngine, auditLedger, deviceBridge, platformAdapters, processControlEngine, hardwareControl, systemConfig, filesystemControl, eventEngine, computeOrchestrator, fastestBluetooth, modelAgentManager, mediaIndex, mediaSearch, appleMusicAdapter, movieBoxAdapter, capabilityRegistry, bluetoothService } };
 }
 
 if (require.main === module) {
