@@ -73,6 +73,7 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
   await fs.mkdir(releaseRoot, { recursive: true });
+  let nativeApkIncluded = false;
   await copyTree(path.join(projectRoot, 'src'), path.join(releaseRoot, 'src'));
   await copyTree(path.join(projectRoot, 'public'), path.join(releaseRoot, 'public'));
   await copyTree(path.join(projectRoot, 'tools', 'project-zero'), path.join(releaseRoot, 'tools', 'project-zero'));
@@ -99,6 +100,13 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
     await fs.mkdir(path.join(releaseRoot, 'configs'), { recursive: true });
     await fs.copyFile(path.join(projectRoot, 'configs', 'feature-registry.json'), path.join(releaseRoot, 'configs', 'feature-registry.json'));
   });
+  const nativeApk = path.join(projectRoot, 'android-app', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+  try {
+    await fs.stat(nativeApk);
+    await fs.mkdir(path.join(releaseRoot, 'android'), { recursive: true });
+    await fs.copyFile(nativeApk, path.join(releaseRoot, 'android', 'IPA-Android-debug.apk'));
+    nativeApkIncluded = true;
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await fs.writeFile(path.join(releaseRoot, 'package.json'), JSON.stringify({ ...PORTABLE_PACKAGE, version: releaseName }, null, 2) + '\n', 'utf8');
   await fs.writeFile(path.join(releaseRoot, 'Start-IPA.cmd'), startScript(), 'utf8');
   await fs.writeFile(path.join(releaseRoot, 'PROJECT-ZERO-INFO.md'), [
@@ -111,6 +119,7 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
     'The included state-backup tool creates passphrase-encrypted backups and restores only into a new directory. Ordinary live memory, tasks and reminders remain plaintext at rest; do not store sensitive personal data on the USB.',
     'See docs\\BACKUP-RECOVERY.md for the secure passphrase prompt and create/restore steps. Stop IPA before creating a backup.',
     'The SHA-256 manifest detects accidental file changes but is not a signed authenticity guarantee.',
+    ...(nativeApkIncluded ? ['android\\IPA-Android-debug.apk is a locally signed development build for testing on authorized Android devices; it is not a Play Store release.'] : []),
     'USB-removal hot switching, live whole-state encryption, synchronization, and automatic recovery are not implemented. Stop IPA before creating a state backup or unplugging the drive.',
     'To run a restored state, set IPA_RESTORED_DATA_DIR to the new restore directory before launching Start-IPA.cmd.',
     'Do not unplug the drive while the server is running; stop it with Ctrl+C first.',

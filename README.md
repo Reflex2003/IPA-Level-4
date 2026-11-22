@@ -11,7 +11,7 @@ cd C:\IPA-Level-4
 npm start
 ```
 
-Open `http://127.0.0.1:3114`. The configured Project Zero access PIN is the configured Project Zero PIN. It is stored at rest only as a salted scrypt verifier under the ignored `var/` folder and is not printed or exposed by diagnostics. The service binds to loopback only. Stop it with `Ctrl+C`.
+Open `http://127.0.0.1:3114` and sign in with the shared eight-digit IPA access PIN. It is stored at rest only as a salted scrypt verifier under the ignored `var/` folder and is not printed or exposed by diagnostics. The service binds to loopback only. Stop it with `Ctrl+C`.
 
 If startup says the address is already in use, IPA is already running in another terminal. Use the open IPA page, or stop that running IPA process before starting another copy; the project will not terminate it automatically.
 
@@ -31,9 +31,9 @@ Open Intelligence > Models to add Ollama, OpenAI, or Gemini. API keys are entere
 
 With IPA running and the phone connected by USB debugging, run `npm run android:link`. This creates a device-only ADB reverse tunnel to the loopback server; it does not expose IPA on Ethernet, Wi-Fi, or the laptop hotspot. On the phone, open `http://127.0.0.1:3114` in Chrome and sign in with your IPA PIN. Run `npm run android:unlink` when you want to remove the tunnel. The tunnel is temporary and may disappear when the USB/ADB connection disconnects.
 
-### Project Zero USB preview
+### Native Android app and Project Zero USB preview
 
-The next versioned preview includes in-app Connect/Disconnect controls for phone-hosted Ollama over authorized USB debugging. The control forwards the phone's local Ollama API to laptop localhost; it is separate from the reverse tunnel that lets the phone browser open IPA. Older release folders remain preserved. The package manifest checks accidental file changes and is not a signed authenticity guarantee.
+The native Android companion includes local memory/tasks, device tests, voice controls, camera capture, Bluetooth status, recent action history, theme selection, and optional Ollama/OpenAI/Gemini models. Its **Workspace** screen opens the full laptop web interface through the local ADB relay when the laptop is running. Build it with `npm run android:build`; install to an authorized Spark with `npm run android:install:spark`. For the phone app to reach laptop Ollama through the separate authorized ADB reverse path, run `npm run android:ollama:phone-link:spark`. This relay is not peer networking. The separate `npm run android:ollama:link` command forwards phone-hosted Ollama to the laptop. Older Project Zero release folders remain preserved. The package manifest checks accidental file changes and is not a signed authenticity guarantee.
 
 The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. The new release must be launched and its sign-in checked manually. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
 
@@ -53,8 +53,10 @@ The preview stores fresh runtime state in its own USB `data` folder and does not
 - Installable mobile web app shell. It caches only public UI assets and an offline notice; private API responses and sign-in data are never cached, and live controls still need the laptop IPA server.
 - Local knowledge sources, a persistent Model Manager with Ollama/OpenAI/Gemini adapters, per-message remote consent, task routing, and capability policy. Windows API keys use DPAPI-backed storage; environment-key configuration remains available.
 - Optional Gemini Search grounding, bounded recent context, and visible source links when configured.
+- Android APK with local encrypted memory/tasks/history; Termux Ollama and OpenAI/Gemini setup; voice dictation and opt-in continuous foreground conversation; hardware checks; Bluetooth paired-device status; and a Workspace screen for the full laptop interface over the explicit ADB localhost relay.
+- Glassmorphism panels, 3D stacked navigation transitions, and mask-reveal scrolling across web and native app screens, with four matching themes and reduced-motion support on the web.
 
-The UI and explanations are in English. Gemini is optional and makes no request until you choose a Gemini chat mode and send a message. No Android companion app or authenticated peer-to-peer device transport is enabled. The PWA is a phone-accessible view of the laptop runtime; it does not keep IPA running when the laptop is off. Phone-hosted Ollama can use the approved USB forward described above or an explicitly trusted private-LAN endpoint.
+The UI and explanations are in English. Gemini is optional and makes no request until you choose a Gemini chat mode and send a message. The native Android app provides an independent, limited local runtime, but authenticated peer-to-peer transport, pairing, synchronization, cross-device camera/file/OS operations, Bluetooth writes, and general workflow automation are not implemented. The PWA remains a phone-accessible view of the laptop runtime and does not keep that web runtime running when the laptop is off. Model streaming, image input, embeddings, and tool execution are unsupported; model capability fields are metadata only.
 
 ## Encrypted state backup
 
@@ -84,6 +86,6 @@ Hardware-dependent behavior is marked **PENDING** until checked with the real de
 
 ## Roadmap status
 
-The laptop Control Centre, local command MVP, and shared Ollama/OpenAI/Gemini model manager are implemented. Start the updated server before the phone check; the previous process was not running during this update. The Spark 50 screen still needs a visual check. Project Zero now has a portable preview on the prepared SanDisk drive, but it is not a full portable IPA: encrypted full-state data, removal recovery, hot-switching, multi-host compatibility, and a signed release are still pending. Full production readiness also needs offline speech recognition, a practical model runtime, semantic vision, Android companion/sync, Windows action permissions, and a safe plugin sandbox.
+The laptop Control Centre, local command MVP, shared Ollama/OpenAI/Gemini model manager, and limited native Android app are implemented. The native app has been installed and opened on the connected TECNO Spark; Galaxy A03 is currently offline. Project Zero remains a portable preview, not the complete distributed IPA: authenticated peer links, encrypted multi-device sync, cross-device operations, workflow execution, model streaming/image input/embeddings/tools, robust state recovery/hot-switching, and a signed release are still pending. See the live status in `docs/project-state.json` and [Android app notes](android-app/README.md).
 
 See [Start Here](docs/START-HERE.md), [Architecture](docs/architecture/ARCHITECTURE.md), [Security](docs/architecture/security-architecture.md), [Milestones](docs/MILESTONES.md), and [Test Plan](tests/plans/TEST-PLAN.md).

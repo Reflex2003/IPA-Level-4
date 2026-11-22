@@ -3,7 +3,7 @@
 const { readJson, replaceJson } = require('./json-store');
 const net = require('node:net');
 
-const PROVIDERS = new Set(['ollama', 'openai', 'gemini']);
+const PROVIDERS = new Set(['ollama', 'openai', 'gemini', 'openrouter']);
 const MODEL_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const TASKS = new Set(['general', 'coding', 'research', 'reasoning', 'vision', 'device', 'automation', 'lightweight']);
 const CAPABILITIES = new Set(['text', 'vision', 'reasoning', 'tools', 'streaming', 'json']);
@@ -34,12 +34,15 @@ function createModelManager({ filePath, adapters, secretStore, now = () => new D
   async function persist() { await replaceJson(filePath, state); }
   function validate(input, existing) {
     const provider = input.provider || existing?.provider;
-    if (!PROVIDERS.has(provider)) throw Object.assign(new Error('Choose Ollama, OpenAI, or Gemini.'), { statusCode: 400 });
+    if (!PROVIDERS.has(provider)) throw Object.assign(new Error('Choose Ollama, OpenAI, Gemini, or OpenRouter.'), { statusCode: 400 });
     const id = String(input.id || existing?.id || '').trim();
     const name = String(input.name || existing?.name || '').trim();
     const modelId = String(input.modelId || existing?.modelId || '').trim();
     if (!MODEL_ID.test(id)) throw Object.assign(new Error('Model ID must use letters, numbers, dots, dashes, or underscores.'), { statusCode: 400 });
-    if (!name || name.length > 100 || !modelId || modelId.length > 160) throw Object.assign(new Error('Model name and provider model ID are required.'), { statusCode: 400 });
+    const validModelId = provider === 'openrouter' ? /^[a-z0-9][a-z0-9._:/-]{0,159}$/i.test(modelId) : MODEL_ID.test(modelId);
+    if (!modelId || modelId.length > 160 || !validModelId) throw Object.assign(new Error('Choose a valid provider model ID.'), { statusCode: 400 });
+    const displayName = String(name || modelId).trim();
+    if (displayName.length > 100) throw Object.assign(new Error('Model name must be 100 characters or fewer.'), { statusCode: 400 });
     const endpointInput = input.endpoint !== undefined ? String(input.endpoint).trim() : existing?.endpoint || '';
     let endpoint = endpointInput;
     if (endpoint) {
@@ -56,7 +59,7 @@ function createModelManager({ filePath, adapters, secretStore, now = () => new D
     const contextLength = Number(input.contextLength ?? existing?.contextLength ?? 0);
     if (!Number.isSafeInteger(contextLength) || contextLength < 0 || contextLength > 2_000_000) throw Object.assign(new Error('Context length must be between 0 and 2,000,000 tokens.'), { statusCode: 400 });
     return {
-      id, name, provider, modelId, modelType: ['chat', 'vision', 'multimodal', 'embedding'].includes(input.modelType || existing?.modelType) ? (input.modelType || existing?.modelType) : 'chat',
+      id, name: displayName, provider, modelId, modelType: ['chat', 'vision', 'multimodal', 'embedding'].includes(input.modelType || existing?.modelType) ? (input.modelType || existing?.modelType) : 'chat',
       endpoint, allowInsecureLan: Boolean(input.allowInsecureLan ?? existing?.allowInsecureLan), capabilities: caps.length ? [...new Set(caps)] : ['text'], tasks: tasks.length ? [...new Set(tasks)] : ['general'], contextLength,
       reasoning: Boolean(input.reasoning ?? existing?.reasoning), vision: Boolean(input.vision ?? existing?.vision), toolCalling: Boolean(input.toolCalling ?? existing?.toolCalling), streaming: Boolean(input.streaming ?? existing?.streaming),
       enabled: Boolean(input.enabled ?? existing?.enabled ?? true), status: existing?.status || 'unchecked', secretConfigured: existing?.secretConfigured || false,
@@ -113,10 +116,10 @@ function createModelManager({ filePath, adapters, secretStore, now = () => new D
     const available = state.models.filter((model) => model.enabled && model.modelType !== 'embedding');
     const explicitId = modelId || state.taskRoutes[task] || state.defaultModelId;
     let selected = available.find((model) => model.id === explicitId);
-    if (selected && ['openai', 'gemini'].includes(selected.provider) && !allowRemote) selected = null;
+    if (selected && ['openai', 'gemini', 'openrouter'].includes(selected.provider) && !allowRemote) selected = null;
     if (!selected) selected = available.find((model) => model.provider === 'ollama') || (allowRemote ? available[0] : null);
     if (!selected) return { model: null, fallback: [], reason: allowRemote ? 'No enabled model is available.' : 'No permitted local model is available; enable remote use explicitly to select a cloud model.' };
-    const fallbacks = available.filter((candidate) => candidate.id !== selected.id && (['openai', 'gemini'].includes(candidate.provider) === ['openai', 'gemini'].includes(selected.provider)) && (candidate.tasks.includes(task) || (task !== 'general' && candidate.tasks.includes('general'))));
+    const fallbacks = available.filter((candidate) => candidate.id !== selected.id && (candidate.provider === 'ollama') === (selected.provider === 'ollama') && (candidate.tasks.includes(task) || (task !== 'general' && candidate.tasks.includes('general'))));
     return { model: publicModel(selected), fallback: fallbacks.map(publicModel), reason: 'Selected by the configured task route and privacy policy.' };
   }
   async function keyFor(model) { return secretStore.get(model.id, model.provider); }

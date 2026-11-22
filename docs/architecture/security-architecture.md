@@ -6,7 +6,7 @@ The service listens only on IPv4 loopback. It rejects non-loopback socket peers 
 
 ## Local identity
 
-- The configured Project Zero access PIN is the configured Project Zero PIN; it is never printed or returned by diagnostics.
+- The shared eight-digit IPA access PIN is never printed or returned by diagnostics.
 - Only a salted scrypt verifier is stored in `var/state/auth.json`.
 - The verifier is refreshed from the configured PIN on server start. Only a salted scrypt verifier is written to `var/state/auth.json`.
 - Failed logins are rate-limited. Successful login issues a 12-hour HttpOnly, SameSite=Strict cookie.
@@ -38,5 +38,5 @@ Cloud model requests require explicit per-message user consent. Arbitrary Window
 - Same-user malware can read or manipulate the app's process and files.
 - Ordinary memory and task/reminder JSON is not encrypted unless Windows disk encryption is active; IPA does not verify that state.
 - Local HTTP is protected with loopback and session controls but is not TLS. Do not expose this server through port forwarding or bind it to a LAN interface.
-- This implementation uses the explicitly configured Project Zero PIN. A server restart updates the local salted verifier.
+- The laptop web app and Android Workspace share one configured access PIN. A server restart updates the local salted verifier.
 - No tamper-resistant hardware identity, multi-user roles, voice authentication, or admin elevation is implemented.

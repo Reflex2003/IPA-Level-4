@@ -35,20 +35,21 @@ function createAndroidTunnelService({ runAdb, port = 3114, ollamaLocalPort = 114
 
     if (connected.length === 1) return connected[0];
 
-    // Prefer device that already has the reverse tunnel for this port.
-    for (const candidate of connected) {
-      if (await hasReverseMapping(candidate.id)) return candidate;
-    }
-
+    // A unique wired phone is the intended target when multiple wireless peers
+    // are also visible; do not confuse unrelated wireless debugging sessions.
     const usb = connected.filter((device) => device.connectionType === 'USB');
     if (usb.length === 1) return usb[0];
-    if (usb.length === 0) {
-      // Multiple wireless devices: pick first stable discovered device but report clearly.
-      return connected[0];
-    }
+    if (usb.length > 1) throw new Error('More than one Android phone is connected by USB. Select the intended phone before retrying.');
 
-    // Multiple USB devices and no existing mapping: still ambiguous.
-    throw new Error('More than one USB phone is connected. Disconnect extra USB phones or set IPA_ADB_SERIAL/selection, then retry.');
+    // With wireless-only devices, prefer one uniquely identified by an existing mapping.
+    const mapped = [];
+    for (const candidate of connected) {
+      if (await hasReverseMapping(candidate.id)) mapped.push(candidate);
+    }
+    if (mapped.length === 1) return mapped[0];
+    if (mapped.length > 1) throw new Error('More than one Android phone has this tunnel. Select the intended phone before retrying.');
+
+    throw new Error('More than one Android phone is connected. Disconnect the extra phones or set IPA_ADB_SERIAL to the intended target, then retry.');
   }
 
   async function withSelectedTarget(action, preferredSerial) {

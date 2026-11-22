@@ -62,7 +62,7 @@ test('phone Ollama can be forwarded over an explicitly connected and authorized 
 test('phone Ollama forwarding refuses to guess between multiple USB phones', async () => {
   const mocked = mockedAdb(['usb-one', 'usb-two']);
   const tunnel = createAndroidTunnelService({ runAdb: mocked.runAdb, port: 3114 });
-  await assert.rejects(tunnel.linkOllama(), /More than one USB phone/);
+  await assert.rejects(tunnel.linkOllama(), /More than one Android phone/);
   assert.equal(mocked.calls.some((args) => args.includes('forward') && args.includes('tcp:11435')), false);
 });
 
@@ -78,6 +78,13 @@ test('an explicitly chosen ADB serial is used without returning that serial to c
 test('Android web tunnel refuses to guess between multiple USB phones', async () => {
   const mocked = mockedAdb(['usb-one', 'usb-two']);
   const tunnel = createAndroidTunnelService({ runAdb: mocked.runAdb, port: 3114 });
-  await assert.rejects(tunnel.link(), /More than one USB phone/);
+  await assert.rejects(tunnel.link(), /More than one Android phone/);
+  assert.equal(mocked.calls.some((args) => args.includes('reverse') && args.includes('tcp:3114')), false);
+});
+
+test('Android tunnel refuses to guess between multiple wireless phones', async () => {
+  const mocked = mockedAdb(['192.168.100.21:5555', '192.168.100.22:5555']);
+  const tunnel = createAndroidTunnelService({ runAdb: mocked.runAdb, port: 3114 });
+  await assert.rejects(tunnel.link(), /More than one Android phone/);
   assert.equal(mocked.calls.some((args) => args.includes('reverse') && args.includes('tcp:3114')), false);
 });

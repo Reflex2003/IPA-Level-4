@@ -6,6 +6,12 @@ window.IPA_CONVERSATION_ID = conversationId;
 const navHistory = [];
 let isNavigatingBack = false;
 let cameraStream = null;
+let cameraFacing = 'environment';
+let cameraDeviceId = '';
+let voiceRecognition = null;
+let continuousVoiceEnabled = false;
+let voiceConversationBusy = false;
+window.IPA_CONTINUOUS_VOICE = false;
 let capturedPhotoBlob = null;
 let capturedPhotoUrl = null;
 let avatarUtterance = null;
@@ -103,10 +109,13 @@ function navigate(name) {
   }
   $$('.view').forEach((item) => item.classList.toggle('active', item === view));
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
+  const activeNav = $(`.nav-item[data-view="${name}"]`);
+  if (activeNav?.closest('.nav-category')) activeNav.closest('.nav-category').open = true;
   $$('.bottom-nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $('#view-title').textContent = $(`.nav-item[data-view="${name}"]`)?.textContent || 'Dashboard';
   history.replaceState(null, '', `#${name}`);
   updateBackButton(name);
+  revealOnScroll(view);
   loadView(name).catch((error) => showNotice(error.message, 'error'));
 }
 
@@ -247,7 +256,14 @@ $('#chat-form').addEventListener('submit', async (event) => {
       else if (item.result?.memory) addChatBubble(`Memory: ${item.result.memory.usedPercent}% used; ${bytes(item.result.memory.freeBytes)} free.`, 'result');
     });
     $('#chat-status').textContent = result.memory;
-  } catch (error) { addChatBubble(error.message, 'error'); $('#chat-status').textContent = 'No action was taken.'; avatarError(); }
+    const replyText = (result.results || []).map((item) => item.answer).filter(Boolean).join('. ');
+    window.dispatchEvent(new CustomEvent('ipa-chat-reply', { detail: { text: replyText } }));
+  } catch (error) {
+    if (!csrfToken) { input.value = message; $('#chat-status').textContent = 'Please sign in to continue. Your message is still here.'; }
+    else { addChatBubble(error.message, 'error'); $('#chat-status').textContent = 'No action was taken.'; }
+    avatarError();
+    window.dispatchEvent(new Event('ipa-chat-complete'));
+  }
   setTimeout(() => avatarIdle(), 2000);
 });
 
@@ -994,7 +1010,8 @@ $('#start-camera').addEventListener('click', async () => {
   $('#start-camera').disabled = true;
   $('#camera-status').textContent = 'Waiting for camera permission…';
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    const video = cameraDeviceId ? { deviceId: { exact: cameraDeviceId } } : { facingMode: { ideal: cameraFacing } };
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
     $('#camera-video').srcObject = cameraStream; $('#camera-video').hidden = false; $('#camera-grid').hidden = false; $('#camera-stage-note').hidden = true;
     $('#stop-camera').disabled = false; $('#analyze-frame').disabled = false; $('#capture-still').disabled = false;
     $('#camera-status').textContent = 'Camera preview is on. IPA does not record or upload it.';
@@ -1017,7 +1034,15 @@ async function showCameraCapabilities() {
   try { reported = track.getCapabilities?.() || {}; } catch { /* capability query is optional */ }
   const rows = [];
   const inputs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-  const cameraCount = inputs.filter((item) => item.kind === 'videoinput').length;
+  const cameras = inputs.filter((item) => item.kind === 'videoinput');
+  const cameraCount = cameras.length;
+  const picker = $('#camera-device-select');
+  if (picker) {
+    const selected = settings.deviceId || cameraDeviceId;
+    picker.replaceChildren(new Option('Automatic · ' + (cameraFacing === 'user' ? 'front' : 'back'), ''));
+    cameras.forEach((camera, index) => picker.add(new Option(camera.label || `Camera ${index + 1}`, camera.deviceId)));
+    picker.value = cameras.some((camera) => camera.deviceId === selected) ? selected : '';
+  }
   rows.push(`Browser reports ${cameraCount || 'an unknown number of'} camera input(s).`);
   if (settings.width && settings.height) rows.push(`Active frame: ${settings.width} × ${settings.height} pixels.`);
   if (settings.frameRate) rows.push(`Active frame rate: ${settings.frameRate}.`);
@@ -1090,6 +1115,123 @@ function stopCamera() {
 $('#stop-camera').addEventListener('click', stopCamera);
 window.addEventListener('pagehide', stopCamera);
 
+// Add controls beside the existing camera workflow so supported devices can select a lens.
+const cameraControls = $('#start-camera')?.parentElement;
+if (cameraControls) {
+  const facing = document.createElement('select'); facing.id = 'camera-facing-select'; facing.setAttribute('aria-label', 'Camera side');
+  facing.add(new Option('Back camera', 'environment')); facing.add(new Option('Front camera', 'user'));
+  facing.value = cameraFacing;
+  facing.addEventListener('change', () => { cameraFacing = facing.value; cameraDeviceId = ''; if (cameraStream) { stopCamera(); $('#start-camera').click(); } });
+  const device = document.createElement('select'); device.id = 'camera-device-select'; device.setAttribute('aria-label', 'Available camera'); device.add(new Option('Automatic camera', ''));
+  device.addEventListener('change', () => { cameraDeviceId = device.value; if (cameraStream) { stopCamera(); $('#start-camera').click(); } });
+  cameraControls.prepend(device, facing);
+  const tests = document.createElement('div'); tests.className = 'button-row hardware-test-controls';
+  const micTest = document.createElement('button'); micTest.type = 'button'; micTest.className = 'button button--quiet'; micTest.textContent = 'Test microphone';
+  const speakerTest = document.createElement('button'); speakerTest.type = 'button'; speakerTest.className = 'button button--quiet'; speakerTest.textContent = 'Test speaker';
+  const preset = document.createElement('select'); preset.id = 'camera-preset'; preset.setAttribute('aria-label', 'Photography preset');
+  for (const [key, label] of [['portrait','Portrait'], ['night','Night'], ['document','Document'], ['food','Food'], ['landscape','Landscape'], ['low-light','Low light'], ['action','Action']]) preset.add(new Option(label, key));
+  const applyPreset = document.createElement('button'); applyPreset.type = 'button'; applyPreset.className = 'button button--quiet'; applyPreset.textContent = 'Apply supported camera setting';
+  tests.append(preset, applyPreset, micTest, speakerTest);
+  const status = document.createElement('p'); status.id = 'hardware-test-status'; status.className = 'form-note'; status.setAttribute('aria-live', 'polite'); status.textContent = 'Hardware tests are on-demand. IPA does not record or upload test audio.';
+  cameraControls.after(tests, status);
+  micTest.addEventListener('click', async () => {
+    if (!navigator.mediaDevices?.getUserMedia) { status.textContent = 'Microphone test is not supported by this browser.'; return; }
+    micTest.disabled = true; status.textContent = 'Requesting microphone access…';
+    try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); stream.getTracks().forEach((track) => track.stop()); status.textContent = 'Microphone access works. IPA stopped the test immediately; no audio was recorded.'; }
+    catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'The microphone is unavailable in this browser or device.'; }
+    finally { micTest.disabled = false; }
+  });
+  speakerTest.addEventListener('click', async () => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) { status.textContent = 'Speaker test is not supported by this browser.'; return; }
+    try { const context = new Audio(); const oscillator = context.createOscillator(); const gain = context.createGain(); oscillator.frequency.value = 660; gain.gain.value = 0.08; oscillator.connect(gain); gain.connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + 0.22); status.textContent = 'A short test tone played. If you did not hear it, check the selected output and volume.'; setTimeout(() => context.close(), 350); }
+    catch { status.textContent = 'The browser could not play a test tone.'; }
+  });
+  applyPreset.addEventListener('click', async () => {
+    const track = cameraStream?.getVideoTracks()[0];
+    if (!track) { status.textContent = 'Start the camera preview before applying a camera preset.'; return; }
+    try {
+      const capabilities = track.getCapabilities?.() || {}; const supported = capabilities.focusMode;
+      if (Array.isArray(supported) && supported.includes('continuous')) { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); status.textContent = `${preset.options[preset.selectedIndex].text} preset: continuous focus enabled. Other settings stay at the camera's supported defaults.`; }
+      else status.textContent = `${preset.options[preset.selectedIndex].text} preset selected. This camera does not expose adjustable focus through the browser; use the analysis suggestions below.`;
+    } catch { status.textContent = 'This camera did not accept the requested focus setting. No unsupported controls were changed.'; }
+  });
+}
+
+function createVoiceControls() {
+  const form = $('#chat-form');
+  if (!form || $('#voice-input')) return;
+  const button = document.createElement('button'); button.type = 'button'; button.id = 'voice-input'; button.className = 'button button--quiet'; button.textContent = 'Voice input';
+  const continuous = document.createElement('button'); continuous.type = 'button'; continuous.id = 'continuous-voice'; continuous.className = 'button button--quiet'; continuous.setAttribute('aria-pressed', 'false'); continuous.textContent = 'Continuous conversation: Off';
+  form.append(button, continuous);
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const status = $('#chat-status');
+  if (!Recognition) { button.disabled = true; continuous.disabled = true; status.textContent = 'Voice input is not available in this browser. Use Android Voice typing or another supported browser.'; return; }
+  const start = (continuousMode) => {
+    try {
+      voiceRecognition?.abort();
+      voiceRecognition = new Recognition(); voiceRecognition.lang = 'en-KE'; voiceRecognition.interimResults = true; voiceRecognition.continuous = continuousMode;
+      voiceRecognition.onstart = () => { status.textContent = continuousMode ? 'Continuous conversation is on. Press Stop to end listening.' : 'Listening. Speak your message.'; avatarListening(); };
+      voiceRecognition.onresult = (event) => {
+        const latest = event.results[event.results.length - 1];
+        const text = latest?.[0]?.transcript?.trim() || '';
+        if (text) {
+          $('#chat-input').value = text;
+          const finalResult = latest.isFinal;
+          status.textContent = finalResult ? (continuousMode ? 'I heard you. IPA is preparing a reply.' : 'Voice input ready. Review it, then press Send.') : 'Listening…';
+          if (continuousMode && finalResult && !voiceConversationBusy) {
+            const provider = $('#model-choice option:checked')?.dataset.provider || '';
+            if ($('#chat-mode')?.value !== 'local' && (provider !== 'ollama' || $('#chat-mode')?.value === 'model-search')) {
+              continuousVoiceEnabled = false; window.IPA_CONTINUOUS_VOICE = false; continuous.textContent = 'Continuous conversation: Off'; continuous.setAttribute('aria-pressed', 'false'); voiceRecognition?.stop(); status.textContent = provider === 'openai' || provider === 'gemini' ? 'Continuous mode paused. Cloud messages need your approval each time.' : 'Continuous mode needs a local model. Choose one or use Local IPA Commands.'; return;
+            }
+            voiceConversationBusy = true; voiceRecognition?.stop(); setTimeout(() => form.requestSubmit(), 120);
+          }
+        }
+      };
+      voiceRecognition.onerror = (event) => { status.textContent = `Voice input stopped: ${event.error || 'unavailable'}.`; avatarIdle(); };
+      voiceRecognition.onend = () => { if (!continuousVoiceEnabled) { avatarIdle(); if (continuousMode) { continuous.textContent = 'Continuous conversation: Off'; continuous.setAttribute('aria-pressed', 'false'); } } else if (continuousMode && !voiceConversationBusy) setTimeout(() => { if (continuousVoiceEnabled) start(true); }, 250); };
+      voiceRecognition.start();
+    } catch { status.textContent = 'Voice input could not start. Check browser microphone permission.'; avatarIdle(); }
+  };
+  window.addEventListener('ipa-chat-complete', () => {
+    voiceConversationBusy = false;
+    if (!$('#login-screen')?.hidden) { continuousVoiceEnabled = false; window.IPA_CONTINUOUS_VOICE = false; continuous.textContent = 'Continuous conversation: Off'; continuous.setAttribute('aria-pressed', 'false'); return; }
+    if (continuousVoiceEnabled) setTimeout(() => start(true), 450);
+  });
+  window.addEventListener('ipa-chat-reply', (event) => {
+    const text = String(event.detail?.text || '');
+    if (!continuousVoiceEnabled || !('speechSynthesis' in window) || !text) { window.dispatchEvent(new Event('ipa-chat-complete')); return; }
+    window.speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(text); utterance.lang = 'en-KE';
+    utterance.onend = () => window.dispatchEvent(new Event('ipa-chat-complete'));
+    utterance.onerror = () => window.dispatchEvent(new Event('ipa-chat-complete'));
+    window.speechSynthesis.speak(utterance);
+  });
+  button.addEventListener('click', () => start(false));
+  continuous.addEventListener('click', () => {
+    continuousVoiceEnabled = !continuousVoiceEnabled;
+    window.IPA_CONTINUOUS_VOICE = continuousVoiceEnabled;
+    continuous.textContent = `Continuous conversation: ${continuousVoiceEnabled ? 'On · Stop' : 'Off'}`;
+    continuous.setAttribute('aria-pressed', String(continuousVoiceEnabled));
+    if (continuousVoiceEnabled) start(true); else { voiceConversationBusy = false; voiceRecognition?.stop(); voiceRecognition = null; window.speechSynthesis?.cancel(); avatarIdle(); status.textContent = 'Continuous conversation is off.'; }
+  });
+}
+createVoiceControls();
+window.addEventListener('pagehide', () => { continuousVoiceEnabled = false; voiceRecognition?.abort(); voiceRecognition = null; });
+
+function revealOnScroll(root = document) {
+  const elements = root.querySelectorAll?.('.panel, .metric-card, .module-tile, .device-summary-card, .group-card') || [];
+  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  elements.forEach((element) => {
+    if (element.dataset.revealBound) return;
+    element.dataset.revealBound = 'true'; element.classList.add('mask-reveal-pending'); revealObserver.observe(element);
+  });
+}
+const revealObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries, observer) => {
+  entries.forEach((entry) => { if (entry.isIntersecting) { entry.target.classList.add('mask-reveal-visible'); entry.target.classList.remove('mask-reveal-pending'); observer.unobserve(entry.target); } });
+}, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' }) : null;
+document.addEventListener('DOMContentLoaded', () => revealOnScroll());
+revealOnScroll();
+
 function setAvatarState(state) {
   const avatar = $('#ipa-avatar');
   if (!avatar) return;
@@ -1124,6 +1266,42 @@ $('#speak-avatar').addEventListener('click', () => {
 });
 $('#stop-avatar').addEventListener('click', () => { window.speechSynthesis?.cancel(); resetMouth(); $('#speech-status').textContent = 'Speech stopped.'; });
 
+function regroupNavigation() {
+  const nav = $('.nav-list');
+  if (!nav || nav.dataset.regrouped === 'true') return;
+  const items = $$('.nav-item', nav);
+  const groups = [
+    ['Intelligence', ['chat', 'models', 'agents', 'memory', 'study', 'knowledge', 'knowledge-graph', 'news']],
+    ['Devices & Connectivity', ['devices', 'device-mesh', 'pairing', 'security', 'handoff', 'device-bridge', 'compute']],
+    ['Media & Entertainment', ['entertainment', 'media']],
+    ['Automation & Monitoring', ['missions', 'tasks', 'automation', 'plugins']],
+    ['System', ['resource-manager', 'system-doctor', 'diagnostics', 'project-zero']],
+    ['Security & Access', ['access-permissions']],
+  ];
+  nav.replaceChildren();
+  const home = items.find((item) => item.dataset.view === 'dashboard');
+  if (home) nav.append(home);
+  const claimed = new Set(home ? [home] : []);
+  for (const [label, views] of groups) {
+    const details = document.createElement('details'); details.className = 'nav-category'; details.open = label === 'Intelligence';
+    const summary = document.createElement('summary'); summary.textContent = label; details.append(summary);
+    const list = document.createElement('div'); list.className = 'nav-category-items';
+    for (const view of views) {
+      const item = items.find((candidate) => candidate.dataset.view === view && !claimed.has(candidate));
+      if (item) { claimed.add(item); list.append(item); }
+    }
+    if (list.childElementCount) { details.append(list); nav.append(details); }
+  }
+  // Keep future feature links accessible even if a new view has not yet been assigned a group.
+  const ungrouped = items.filter((item) => !claimed.has(item));
+  if (ungrouped.length) {
+    const details = document.createElement('details'); details.className = 'nav-category';
+    const summary = document.createElement('summary'); summary.textContent = 'More'; details.append(summary);
+    const list = document.createElement('div'); list.className = 'nav-category-items'; ungrouped.forEach((item) => list.append(item)); details.append(list); nav.append(details);
+  }
+  nav.dataset.regrouped = 'true';
+}
+regroupNavigation();
 $$('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
 $('#back-button').addEventListener('click', () => { if (!goBack()) window.history.back(); });
 window.addEventListener('popstate', (event) => { if (navHistory.length > 1) { event.preventDefault(); goBack(); } });

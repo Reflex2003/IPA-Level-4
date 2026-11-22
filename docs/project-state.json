@@ -6,7 +6,7 @@
   "repository": {
     "baseCommit": "0e7d827",
     "workingChangesCommitted": false,
-    "projectRebuilt": false,
+    "projectRebuilt": true,
     "uncommittedFoundations": [
       "agent-registry",
       "context-handoff",
@@ -36,7 +36,7 @@
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 92,
+      "passed": 102,
       "failed": 0,
       "skipped": 1,
       "nodeVersion": "v26.13.1",
@@ -46,44 +46,12 @@
       "model": "TECNO KN4",
       "androidVersion": "16",
       "adbEntries": 1,
-      "safeTransportLabels": [
-        "USB",
-        "Wireless",
-        "Wireless"
-      ],
-      "selectedUsbReadOnlyStatus": "passed",
-      "latestReconnectDiagnostic": "Samsung A03 Core / Android 11 inspected via ADB USB; model SM-A032F, armeabi-v7a CPU, 1.8GB RAM, 7.9GB storage, 81% battery charging via USB. Camera, mic, Bluetooth, Wi-Fi, GPS, sensors (accelerometer, light, proximity, stepcounter/stepdetector) all confirmed via Android features list. ADB reverse tunnel verified on port 3114. Selected-target status/device-info checks pass.",
-      "samsungA03Core": {
-        "model": "SM-A032F",
-        "androidVersion": "11",
-        "platform": "android-11",
-        "cpuArch": "arm64-v8a",
-        "ramTotalKB": 1891340,
-        "ramAvailableKB": 658736,
-        "storageFreeApprox": "7.9GB",
-        "batteryPercent": 81,
-        "batteryStatus": "charging(usb)",
-        "connectionType": "usb",
-        "adbStatus": "authorized",
-        "capabilities": [
-          "vision.camera",
-          "vision.screen",
-          "audio.input",
-          "audio.output",
-          "sensor.read",
-          "location.read",
-          "input.control",
-          "system.resources",
-          "storage.read",
-          "network.status"
-        ],
-        "wifiIp": "192.168.100.22",
-        "wifiSsid": "IAN-PC"
-      },
-      "selectedUsbDeviceInfo": "passed",
-      "verifiedAdbReverseTunnel": "re-linked and verified on port 3114 over the unique USB target after cable reconnect; Samsung A03 Core now registered in device mesh with full capability profile.",
-      "controlCentreUi": "Laptop Control Centre shell and app.js returned HTTP 200 from the active server; Mission Mode was verified live in the earlier session. Phone visual refresh and device-picker interaction remain manual. Samsung A03 Core device mesh entry confirmed.",
-      "camera": "not tested in this checkpoint"
+      "selectedUsbReadOnlyStatus": "Latest native APK built, installed, and opened on TECNO KN4. Primary Home, Workspace, Ask, Memory, and Tasks navigation uses icons; secondary phone tools are grouped under More IPA tools. Ian's supplied portrait is now the web and Android app icon and assistant avatar.",
+      "camera": "Native camera handoff now grants the photo URI explicitly, offers a front/back picker, and saves thumbnail results from camera apps that ignore full-size output. It still launches Android's camera app; native Camera2 preview/manual controls, OCR, and semantic image analysis are unfinished.",
+      "selectedDeviceInfo": "Spark authorized; APK update reinstalled and launched. Galaxy A03 offline.",
+      "connectionSnapshot": "Spark authorized over wireless ADB; Galaxy A03 offline.",
+      "tailscale": "Tailscale service running; client BackendState NoState, unauthenticated, no online peers. Exit-node selection/advertising disabled. No account or route changes.",
+      "firewall": "Windows Firewall enabled on Domain/Private/Public profiles. IPA port 3114 listens on loopback only; remote tailnet reachability is therefore unavailable."
     },
     "projectBook": {
       "file": "docs/IPA-Level-4-Project-Book.docx",
@@ -94,21 +62,22 @@
     },
     "projectZero": {
       "drive": "E: (SanDisk Cruzer Blade, FAT32)",
-      "release": "0.1.0-preview.24",
-      "filesVerified": 86,
-      "packageBytes": 795359,
-      "integrity": "86 manifest hashes and exact release-tree check passed",
+      "release": "0.1.0-preview.29",
+      "filesVerified": 91,
+      "packageBytes": 4094768,
+      "integrity": "91 manifest hashes and exact release-tree check passed",
       "isolatedUsbCodeSmoke": "Preview.14 packages encrypted state backup/restore, the explicit restored-data launcher setting, and corrected instructions that keep backup/restore data outside the verified release tree. The package builder performs its 49-file manifest/tree verification. Preview.13's USB-source shell, login, health, features, and Resource Manager smoke returned HTTP 200 with temporary state on the laptop. Preview.11's broader System Doctor/package-integrity smoke also passed. Service-worker v5 invalidates the older static shell.",
-      "launcherOnUsb": "Not run; configured PIN sign-in and live provider/device behavior remain manual. Phone Ollama USB-forward controls are packaged but require an authorized physical Android connection to verify.",
+      "launcherOnUsb": "Packaged and integrity-verified; Start-IPA.cmd sign-in was not manually checked.",
       "temporarySmokeState": "preview.6 through preview.14 data folders remain isolated; prior preview.4 test-only data remains isolated in preview.4",
-      "hotSwitch": "not implemented"
+      "hotSwitch": "not implemented",
+      "apk": "A development-signed APK is included when a built artifact exists; not a Play Store release."
     }
   },
   "areas": [
     {
       "id": "local-control-centre",
       "status": "implemented",
-      "evidence": "PIN-authenticated loopback web app; five-section navigation (Home, IPA, Devices, Media, More) with grouped sub-features; compact Android navigation with H D C V M A S P letter shortcuts, persisted Expanded toggle and simple English labels; full premium theme set; live Mission Mode confirmed earlier."
+      "evidence": "Web UI groups 26+ views into six progressive navigation sections, glassmorphism panels, 3D stacked navigation, scroll mask reveal, four themes, responsive camera/voice controls, and retained chat input when reauthentication is needed."
     },
     {
       "id": "identity-and-session-security",
@@ -138,7 +107,7 @@
     {
       "id": "model-routing",
       "status": "implemented",
-      "evidence": "Single persistent Model Manager with Ollama, OpenAI Responses and Gemini adapters, explicit cloud consent, task routes, provider discovery and tests. Real provider credentials/endpoints remain user-configured; streaming, embeddings and autonomous tool calls are not implemented."
+      "evidence": "Laptop Model Manager and native APK support Ollama/OpenAI/Gemini; native keys encrypted by Android Keystore and cloud messages need per-message approval. Model image input, streaming, embeddings, and tool execution remain unsupported."
     },
     {
       "id": "voice",
@@ -168,7 +137,7 @@
     {
       "id": "android-device-bridge",
       "status": "partial",
-      "evidence": "Read-only ADB picker and selected-target status/device info; live scan sees TECNO KN4 USB device and reverse tunnel, while signed-in phone UI selection remains manual"
+      "evidence": "Read-only ADB discovery/capabilities plus safe model-based deploy and Ollama relays. Latest APK installed on Spark. A03 is offline."
     },
     {
       "id": "device-capability-manager",
@@ -183,7 +152,7 @@
     {
       "id": "photography",
       "status": "partial",
-      "evidence": "Local light/detail helper, thirds guide, explicit still capture/save; no scene understanding or Android camera controls"
+      "evidence": "Web Workspace can select browser cameras and inspect supported controls; local pixel analysis reports light/contrast. Android hardware test launches front/back system camera and checks saved still. No native Camera2 viewfinder, OCR, object recognition, or AI photographer control."
     },
     {
       "id": "game-agent",
@@ -207,8 +176,8 @@
     },
     {
       "id": "android-companion",
-      "status": "not-started",
-      "evidence": "No native Android app, independent phone-hosted IPA runtime, or authenticated multi-device protocol."
+      "status": "partial",
+      "evidence": "Standalone native APK installed/opened on Spark, with local encrypted memory/tasks/history, device information, Ollama/OpenAI/Gemini models, Keystore-encrypted provider keys, per-message cloud consent, voice dictation and opt-in continuous foreground conversation, Android hardware tests, Bluetooth paired-list/settings, four themes, and a Workspace WebView to the laptop interface over explicit ADB reverse. No independent full offline feature parity, trusted peer pairing/sync, cross-device writes, full Bluetooth control, or native camera2 preview/control."
     },
     {
       "id": "mobile-web-app-shell",
@@ -238,7 +207,7 @@
     {
       "id": "documentation",
       "status": "partial",
-      "evidence": "Architecture, milestone, test plan and project book exist; book could not be visually rendered in this environment"
+      "evidence": "Architecture and Android notes updated. Historical Project Book DOCX is not yet visually refreshed or rendered."
     },
     {
       "id": "mission-mode",
@@ -273,7 +242,7 @@
     {
       "id": "device-mesh",
       "status": "partial",
-      "evidence": "Persistent generic device registry stores adapter-reported OS version, battery, health, tools, capabilities, trust and runtime status. No authenticated peer transport or native companion exists."
+      "evidence": "Persistent generic device registry plus read-only network/Tailscale status monitor. No authenticated peer transport or sync exists."
     },
     {
       "id": "gemini-chat",
@@ -287,27 +256,25 @@
     }
   ],
   "manualGates": [
-    "Refresh the Spark 50 browser page after the server restart, sign in locally if asked, and confirm Resource Manager network rates plus the Device scan/select/check flow. The USB tunnel and laptop server are currently live.",
-    "Samsung Galaxy A03 Core ADB inspection: model SM-A032F, Android 11, USB connected, 1.8GB RAM, 7.9GB storage, 81% battery charging via USB. Camera, mic, Bluetooth, Wi-Fi, GPS, sensors all confirmed. Device mesh entry registered with full capability profile. API-level verification requires server restart.",
-    "If reusing preview.4, keep its test-only data isolated; preview.6 has a fresh empty data folder and no older release was changed.",
-    "Check the configured PIN behavior by manually starting preview.22; no first-run credentials were created during isolated checks.",
-    "Optionally install the PWA and check its offline notice on the Spark 50.",
-    "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
-    "Test on a second compatible host; Node.js 24+ is required.",
-    "Create a user-owned encrypted backup and exercise restore into a new directory with a privately chosen passphrase; live state remains plaintext at rest and safe USB removal recovery/hot-switching are not implemented.",
-    "Configure GEMINI_API_KEY privately on the server and check Gemini chat with and without Search grounding; confirm source links appear and local commands remain local.",
-    "After the next server restart, sign in with the configured Project Zero PIN and confirm that the salted verifier allows access; the PIN verifier is refreshed from configuration on every start.",
-    "For phone Qwen, start Ollama on Android with its API on port 11434, authorize USB debugging, then use Intelligence → Models → Connect phone Ollama over USB; save and test the suggested localhost endpoint. Disconnect when finished. Private-LAN HTTP is an optional fallback that must be explicitly trusted.",
-    "Refresh the Spark 50 and visually check grouped navigation, model setup, and all four themes on phone and laptop.",
-    "Install/authorize a native Android companion and approve camera, microphone, Bluetooth, files, notifications, and pairing only when those adapters are implemented."
+    "Start IPA on the laptop and run npm run android:link for the APK Workspace. Then open Workspace and sign in. It uses the laptop server and cannot work while the laptop is off.",
+    "On Spark, manually test microphone access, continuous conversation on/off, speaker sound, front/back camera, and Bluetooth. Hardware is not silently activated.",
+    "Set the Termux Ollama model address/name on the APK. Use the laptop web Model Manager to configure laptop Qwen. Test each model.",
+    "Reconnect/authorize Galaxy A03 before installing or testing the APK there.",
+    "Authenticate/enroll the laptop and phones in Tailscale, then retest reachability. Do not expose IPA remotely until a trusted TLS transport/authentication design is implemented.",
+    "Sign in to the USB preview and confirm PWA mask reveal on laptop/phone.",
+    "Exercise camera/voice via Workspace; Android permission prompts are separate from browser permission prompts.",
+    "Use optional OpenAI/Gemini keys only if wanted; cloud charges may apply. Each cloud message must be approved.",
+    "Run backup/restore in a clean directory and inspect actual web and APK appearance on supported devices."
   ],
   "knownConstraints": [
-    "Working tree has extensive uncommitted modifications and new foundation modules; this checkpoint reflects source inspection plus the latest automated test run, not a committed release.",
-    "The prior checkpoint saw three ADB transport entries; the current inspection saw one TECNO KN4 / Android 16 USB entry. The picker labels transports without storing or exposing endpoints.",
-    "Live Windows resource check on 2026-11-11 found 0.76 GB free of 7.88 GB RAM; Ollama, llama-server, and llamafile were not on PATH. Local model inference is not validated and is resource blocked.",
-    "The project is not complete or production-ready.",
-    "Model streaming, embeddings, autonomous tool execution, Android companion, authenticated peer-to-peer device links, Bluetooth write controls, and general cross-device automation are not implemented.",
-    "A phone reaches the current IPA only through the laptop-hosted USB ADB reverse tunnel; laptop-off independent IPA operation is not available.",
-    "The Project Book DOCX has not been visually refreshed; the revised architecture is documented in docs/architecture/ARCHITECTURE.md and docs/architecture/PROJECT-ZERO-REVISION.md."
+    "Working tree remains uncommitted.",
+    "Spark is online through authorized wireless ADB; Galaxy A03 is offline.",
+    "Tailscale is installed/running but unauthenticated/no-state with no online peers. No routes/firewall settings were changed.",
+    "Windows Firewall is enabled on all profiles. IPA listens on loopback, so not reachable by Tailscale peers.",
+    "APK Workspace provides web feature access over ADB while laptop is on; it is not full native/offline parity or trusted device sync.",
+    "Native Android Camera2 preview/manual controls and broad Bluetooth actions remain unfinished; WebView camera requires the laptop link.",
+    "Cross-device trust/pairing/sync, remote writes, background workflow agent, scheduler/queue/conflict management, and full device automation remain unfinished.",
+    "Vision input, streaming, embeddings, and tool execution remain unsupported by current model adapters.",
+    "Hardware interactions need physical on-device verification. Project is not complete or production-ready."
   ]
 }

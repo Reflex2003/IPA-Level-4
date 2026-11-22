@@ -90,6 +90,12 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     assert.ok(featureData.features.some((feature) => feature.id === 'study-mode'));
     assert.equal(calls.length, 0, 'capability/vision/game/feature status does not contact Android');
 
+    const networkResponse = await fetch(`${base}/api/network`, { headers: { Cookie: cookie } });
+    assert.equal(networkResponse.status, 200);
+    const networkStatus = await networkResponse.json();
+    assert.ok(['LOCAL', 'TAILSCALE', 'CONNECTING', 'OFFLINE'].includes(networkStatus.activeTransport));
+    assert.ok(Array.isArray(networkStatus.availableTransports));
+
     const studyList = await fetch(`${base}/api/study`, { headers: { Cookie: cookie } });
     assert.equal(studyList.status, 200);
     const studyCreate = await fetch(`${base}/api/study/cards`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: 'Biology', question: 'What is osmosis?', answer: 'Water diffusion across a selectively permeable membrane.' }) });
@@ -147,8 +153,13 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     const scanData = await scan.json();
     assert.equal(scanData.devices[0].model, 'Mock Android');
     assert.equal(JSON.stringify(scanData).includes('private-target'), false, 'raw ADB endpoint is not sent to the browser');
+    const meshResponse = await fetch(`${base}/api/device-mesh`, { headers: { Cookie: cookie } });
+    const meshData = await meshResponse.json();
+    const adbMeshPhone = meshData.devices.find((device) => device.id.startsWith('android-adb-'));
+    assert.equal(adbMeshPhone.currentTransport, 'Wireless ADB');
+    assert.equal(JSON.stringify(meshData).includes('private-target'), false);
     const selected = await fetch(`${base}/api/adb/select`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: scanData.devices[0].id }) });
-    assert.equal(selected.status, 200);
+    assert.equal(selected.status, 200, await selected.clone().text());
 
     const phoneOllama = await fetch(`${base}/api/adb/ollama/link`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(phoneOllama.status, 200, await phoneOllama.clone().text());

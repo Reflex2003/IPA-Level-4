@@ -10,7 +10,7 @@ Configuration is read from process environment variables. Secrets and device-spe
 | --- | --- | --- |
 | Runtime | `IPA_PORT` | Defaults to loopback port 3114 |
 | Device | `IPA_ADB_PATH` | Optional local path to ADB; never logs its output raw |
-| Security | Project Zero PIN | Fixed configured PIN; salted verifier stored locally |
+| Security | Project Zero PIN | Shared eight-digit IPA access PIN; salted verifier stored locally |
 | Storage | `IPA_DATA_DIR` | Optional directory for local authentication, user state, and logs |
 | Security | `IPA_MEMORY_PASSPHRASE` | Optional key material for protected memory; never log or commit |
 | Models | `OPENAI_API_KEY`, `GEMINI_API_KEY` | Optional server-side fallback credentials; prefer the secure Model Manager form |
@@ -30,7 +30,7 @@ $env:IPA_MEMORY_PASSPHRASE = "a-different-private-passphrase"
 npm start
 ```
 
-The values disappear when that terminal closes. For durable environment variables, use Windows Environment Variables settings. Do not paste a passphrase into chat or commit a `.env` file. The configured Project Zero PIN is the configured Project Zero PIN; it is not printed, and only a salted verifier is stored. Provider credentials can instead be entered under Intelligence > Models; on Windows they are protected with DPAPI.
+The values disappear when that terminal closes. For durable environment variables, use Windows Environment Variables settings. Do not paste a passphrase into chat or commit a `.env` file. The shared IPA access PIN is not printed, and only a salted verifier is stored. Provider credentials can instead be entered under Intelligence > Models; on Windows they are protected with DPAPI.
 
 ## Rules
 

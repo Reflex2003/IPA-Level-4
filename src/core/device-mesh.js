@@ -26,7 +26,7 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
     } catch { /* best effort */ }
   }
 
-  function register({ id, name, type, platform, connectionType, endpoint, capabilities, resources = {}, trust, status, permissions, linked, mediaAccess, osVersion, battery, health, runtimeStatus, tools } = {}) {
+  function register({ id, name, type, platform, connectionType, connectionMethods, currentTransport, endpoint, capabilities, resources = {}, trust, status, permissions, linked, mediaAccess, osVersion, battery, health, runtimeStatus, tools, role, currentTasks, latencyMs, ipaVersion, availabilityState } = {}) {
     if (!id) return null;
     const existing = devices.get(id);
     const device = {
@@ -35,6 +35,8 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
       type: String(type || existing?.type || 'generic'),
       platform: String(platform || existing?.platform || 'unknown'),
       connectionType: String(connectionType || existing?.connectionType || 'unknown'),
+      connectionMethods: Array.isArray(connectionMethods) ? [...new Set(connectionMethods)] : (existing?.connectionMethods || [String(connectionType || existing?.connectionType || 'unknown')]),
+      currentTransport: String(currentTransport || connectionType || existing?.currentTransport || existing?.connectionType || 'unknown'),
       endpoint: endpoint === undefined ? (existing?.endpoint ?? null) : endpoint,
       capabilities: Array.isArray(capabilities) ? [...capabilities] : (existing?.capabilities || []),
       resources: resources && typeof resources === 'object' ? { ...(existing?.resources || {}), ...resources } : (existing?.resources || {}),
@@ -46,6 +48,11 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
       health: String(health || existing?.health || (status === 'connected' || status === 'active' ? 'available' : 'unknown')),
       runtimeStatus: String(runtimeStatus || existing?.runtimeStatus || 'unknown'),
       tools: Array.isArray(tools) ? [...new Set(tools.filter((item) => typeof item === 'string'))] : (existing?.tools || []),
+      role: String(role || existing?.role || 'node'),
+      currentTasks: Array.isArray(currentTasks) ? [...currentTasks] : (existing?.currentTasks || []),
+      latencyMs: Number.isFinite(latencyMs) ? latencyMs : (existing?.latencyMs ?? null),
+      ipaVersion: String(ipaVersion || existing?.ipaVersion || 'unknown'),
+      availabilityState: String(availabilityState || status || existing?.availabilityState || 'unknown'),
       lastSeen: existing?.lastSeen || null,
       permissions: Array.isArray(permissions) ? [...permissions] : (existing?.permissions || []),
       linked: typeof linked === 'boolean' ? linked : Boolean(existing?.linked),

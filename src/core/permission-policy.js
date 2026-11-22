@@ -30,6 +30,7 @@ const CAPABILITIES = Object.freeze({
   'news.read': { risk: 'low', enabled: true },
   'device.mesh.read': { risk: 'low', enabled: true },
   'device.mesh.write': { risk: 'medium', enabled: true },
+  'network.read': { risk: 'low', enabled: true },
   'media.read': { risk: 'low', enabled: true },
   'media.file.access': { risk: 'high', enabled: false },
   'context.handoff.read': { risk: 'low', enabled: true },

@@ -6,13 +6,14 @@
     <meta name="theme-color" content="#082f27">
     <title>IPA — Control Centre</title>
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="icon" href="/ipa-icon-192.png" type="image/png">
+    <link rel="apple-touch-icon" href="/ipa-icon-192.png">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#dashboard" aria-label="IPA Control Centre home"><span class="brand-mark">i</span><span><strong>IPA</strong><small>Level 4 · Local</small></span></a>
+        <a class="brand" href="#dashboard" aria-label="IPA Control Centre home"><span class="brand-mark brand-mark--image"><img src="/ipa-icon-192.png" alt=""></span><span><strong>IPA</strong><small>Level 4 · Local</small></span></a>
         <p class="nav-caption">WORKSPACE</p>
         <nav class="nav-list" aria-label="Main navigation">
           <button class="nav-item active" data-view="dashboard" data-nav-key="H" title="Home"><span class="nav-label">Home</span></button>
@@ -64,7 +65,7 @@
         <div id="notice" class="notice" role="status" hidden></div>
 
         <section class="view active" id="view-dashboard" aria-label="Dashboard">
-          <div class="hero-card"><div><p class="eyebrow eyebrow--mint">YOUR LOCAL ASSISTANT</p><h2>What's good, Ian?</h2><p id="hero-copy">IPA is ready for local commands. Your saved information stays on this laptop.</p><button class="button button--light" data-go="chat">Start a chat <span aria-hidden="true">↗</span></button></div><div class="avatar avatar--hero" aria-hidden="true" id="ipa-avatar"><div class="avatar-face"><span class="eyebrow eyebrow-left"></span><span class="eyebrow eyebrow-right"></span><span class="eye eye-left"></span><span class="eye eye-right"></span><span id="hero-mouth" class="mouth"></span></div><span class="avatar-ring"></span></div></div>
+          <div class="hero-card"><div><p class="eyebrow eyebrow--mint">YOUR LOCAL ASSISTANT</p><h2>What's good, Ian?</h2><p id="hero-copy">IPA is ready for local commands. Your saved information stays on this laptop.</p><button class="button button--light" data-go="chat">Start a chat <span aria-hidden="true">↗</span></button></div><div class="avatar avatar--hero" aria-hidden="true" id="ipa-avatar"><img class="avatar-image" src="/ipa-avatar.png" alt=""><span class="avatar-ring"></span></div></div>
           <div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>This Device</h2></div></div>
           <div class="device-badge device-badge--this" id="this-device-badge">This Device: detecting…</div>
 <div class="device-summary-card" id="device-summary-card">
@@ -141,12 +142,12 @@
     </div>
     <div id="login-screen" class="login-screen" hidden>
       <form id="login-form" class="login-card">
-        <span class="brand-mark">i</span>
+        <span class="brand-mark brand-mark--image"><img src="/ipa-icon-192.png" alt=""></span>
         <p class="eyebrow">PRIVATE LOCAL SESSION</p>
         <h2>Welcome back</h2>
-        <p class="muted">Enter the access PIN printed once in the terminal when IPA first started.</p>
+        <p class="muted">Enter your IPA access PIN to continue.</p>
         <label for="login-pin">Access PIN</label>
-        <input id="login-pin" name="pin" type="password" minlength="6" maxlength="64" autocomplete="current-password" required>
+        <input id="login-pin" name="pin" type="password" minlength="8" maxlength="64" autocomplete="current-password" required>
         <button class="button button--primary">Unlock Control Centre</button>
         <p id="login-error" class="form-note"></p>
         <p class="tiny muted">The PIN is stored locally as a salted hash. Five failed attempts trigger a ten-minute pause.</p>

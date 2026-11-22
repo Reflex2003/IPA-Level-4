@@ -7,6 +7,10 @@ secrets/
 var/
 node_modules/
 *.tmp
+android-app/.gradle/
+android-app/**/build/
+android-app/local.properties
+android-app/.idea/
 
 # Editor and operating-system metadata
 .vscode/

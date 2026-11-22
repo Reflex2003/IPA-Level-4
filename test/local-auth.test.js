@@ -37,10 +37,10 @@ test('Project Zero PIN is configured and only its salted verifier is persisted',
     const filePath = path.join(directory, 'auth.json');
     const auth = createLocalAuth({ filePath });
     assert.equal(auth.firstRunPin, null);
-    assert.ok(auth.login('280403'));
+    assert.ok(auth.login('88888888'));
     const secondStart = createLocalAuth({ filePath });
     assert.equal(secondStart.firstRunPin, null);
-    assert.ok(secondStart.login('280403'));
-    assert.doesNotMatch(await fs.readFile(filePath, 'utf8'), /280403/);
+    assert.ok(secondStart.login('88888888'));
+    assert.doesNotMatch(await fs.readFile(filePath, 'utf8'), /88888888/);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

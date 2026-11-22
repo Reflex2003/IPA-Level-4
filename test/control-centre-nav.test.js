@@ -5,12 +5,14 @@ const path = require('node:path');
 
 const publicRoot = path.resolve(__dirname, '..', 'public');
 
-test('control centre groups features into five primary sections', async () => {
+test('control centre regroups features into six simple primary sections', async () => {
   const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
+  const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
 
-  for (const section of ['ipa', 'devices', 'media', 'more']) {
-    assert.ok(html.includes(`data-nav-section="${section}"`), `missing navigation group: ${section}`);
+  for (const section of ['Intelligence', 'Devices & Connectivity', 'Media & Entertainment', 'Automation & Monitoring', 'System', 'Security & Access']) {
+    assert.ok(app.includes(`['${section}'`), `missing navigation group: ${section}`);
   }
+  assert.match(app, /function regroupNavigation\(\)/);
 
   for (const view of ['dashboard', 'chat', 'memory', 'devices', 'resource-manager', 'system-doctor', 'tasks', 'automation', 'missions', 'study', 'knowledge', 'entertainment', 'knowledge-graph', 'agents', 'pairing', 'news', 'device-mesh', 'media', 'handoff', 'models', 'plugins', 'security', 'diagnostics', 'settings', 'project-zero']) {
     assert.ok(html.includes(`data-view="${view}"`), `missing control centre view: ${view}`);
@@ -58,8 +60,8 @@ test('settings exposes the four supported premium themes', async () => {
   }
 });
 
-test('sign-in form accepts the configured six-digit Project Zero PIN without displaying it', async () => {
+test('sign-in form accepts the configured eight-digit Project Zero PIN without displaying it', async () => {
   const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
-  assert.match(html, /id="login-pin"[^>]*minlength="6"/);
-  assert.doesNotMatch(html, /280403/);
+  assert.match(html, /id="login-pin"[^>]*minlength="8"/);
+  assert.doesNotMatch(html, /88888888/);
 });

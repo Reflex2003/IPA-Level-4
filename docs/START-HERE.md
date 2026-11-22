@@ -33,7 +33,7 @@ For Android Chrome access over the USB debugging cable, use `npm run android:lin
 
 For the portable USB preview, follow [Project Zero](project-zero/PROJECT-ZERO.md). The preview uses the host's Node.js 24+ and requires `Ctrl+C` before unplugging the drive.
 
-The configured Project Zero PIN is the configured Project Zero PIN. The app does not print or return it; `var/state/auth.json` stores only its salted scrypt verifier. Do not put API credentials into chat, screenshots, documentation, or version control.
+The web Control Centre and Android Workspace use the same eight-digit IPA access PIN. The app does not print or return it; `var/state/auth.json` stores only its salted scrypt verifier. Do not put API credentials into chat, screenshots, documentation, or version control.
 Keep the memory passphrase stable: changing it does not re-encrypt existing protected entries.
 
 ## Boundaries

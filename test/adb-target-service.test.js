@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createAdbTargetService } = require('../src/services/adb-target-service');
+const { createAdbTargetService, mapAndroidFeatures, stableAdbDeviceId } = require('../src/services/adb-target-service');
 
 test('ADB discovery returns short-lived opaque choices without exposing connection identifiers', async () => {
   const calls = [];
@@ -19,7 +19,15 @@ test('ADB discovery returns short-lived opaque choices without exposing connecti
   assert.match(devices[0].label, /TECNO KN4 · Wireless/);
   assert.equal(JSON.stringify(devices).includes('private-endpoint'), false);
   assert.notEqual(devices[0].id, 'private-endpoint:46281');
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+});
+
+test('ADB maps only reported Android hardware features and creates stable transport-scoped device identities', () => {
+  const capabilities = mapAndroidFeatures('feature:android.hardware.camera.any\nfeature:android.hardware.bluetooth_le\nfeature:android.hardware.sensor.accelerometer\nfeature:android.hardware.unknown');
+  assert.deepEqual(capabilities, ['camera', 'bluetooth.ble', 'sensor.accelerometer']);
+  assert.equal(stableAdbDeviceId('TECNO KN4', 'Wireless'), stableAdbDeviceId('TECNO KN4', 'Wireless'));
+  assert.notEqual(stableAdbDeviceId('TECNO KN4', 'Wireless'), stableAdbDeviceId('TECNO KN4', 'USB'));
+  assert.notEqual(stableAdbDeviceId('TECNO KN4', 'Wireless', 1), stableAdbDeviceId('TECNO KN4', 'Wireless', 2));
 });
 
 test('duplicate ADB entries are distinguishable by safe transport labels without revealing serials', async () => {

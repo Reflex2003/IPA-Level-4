@@ -29,7 +29,7 @@ function createModelSecretStore({ directory, env = process.env, platform = proce
   }
   async function get(id, provider) {
     if (cache.has(id)) return cache.get(id);
-    const envName = provider === 'openai' ? 'OPENAI_API_KEY' : provider === 'gemini' ? 'GEMINI_API_KEY' : '';
+    const envName = provider === 'openai' ? 'OPENAI_API_KEY' : provider === 'gemini' ? 'GEMINI_API_KEY' : provider === 'openrouter' ? 'OPENROUTER_API_KEY' : '';
     if (envName && env[envName]) return String(env[envName]);
     if (platform !== 'win32') return '';
     try {

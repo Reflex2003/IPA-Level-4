@@ -26,6 +26,11 @@ test('Project Zero package excludes laptop runtime state and verifies every ship
     assert.match(await fs.readFile(path.join(result.releaseRoot, 'Start-IPA.cmd'), 'utf8'), /IPA_RESTORED_DATA_DIR/);
     assert.ok((await fs.stat(path.join(result.releaseRoot, 'tools', 'state-backup.js'))).isFile());
     assert.ok((await fs.stat(path.join(result.releaseRoot, 'docs', 'BACKUP-RECOVERY.md'))).isFile());
+    const nativeApk = path.join(__dirname, '..', 'android-app', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+    try {
+      await fs.stat(nativeApk);
+      assert.ok((await fs.stat(path.join(result.releaseRoot, 'android', 'IPA-Android-debug.apk'))).isFile());
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await assert.rejects(fs.stat(path.join(result.releaseRoot, 'var', 'state', 'auth.json')));
     await assert.rejects(fs.stat(path.join(result.releaseRoot, 'docs', 'Baraka_Nest_Project_Documentation.docx')));
     const check = await verifyPackage(result.releaseRoot);

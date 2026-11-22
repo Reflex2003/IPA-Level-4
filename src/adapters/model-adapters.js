@@ -47,7 +47,9 @@ function createModelAdapters({ fetchImpl = globalThis.fetch, timeoutMs = DEFAULT
 
   function apiBase(model) {
     if (model.endpoint) return safeEndpoint(model.endpoint, { allowHttp: model.provider === 'ollama' });
-    return model.provider === 'openai' ? 'https://api.openai.com/v1' : 'https://generativelanguage.googleapis.com/v1beta';
+    if (model.provider === 'openai') return 'https://api.openai.com/v1';
+    if (model.provider === 'openrouter') return 'https://openrouter.ai/api/v1';
+    return 'https://generativelanguage.googleapis.com/v1beta';
   }
 
   async function chat(model, messages, { apiKey, useSearch = false } = {}) {
@@ -61,6 +63,11 @@ function createModelAdapters({ fetchImpl = globalThis.fetch, timeoutMs = DEFAULT
       if (!apiKey) throw Object.assign(new Error('Add an API key for this model in the Model Manager.'), { statusCode: 503 });
       const data = await request(`${apiBase(model)}/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model: model.modelId, input: messages.map(({ role, content }) => ({ role, content })) }) });
       return { reply: textFromOpenAI(data), model: data?.model || model.modelId, provider: model.provider, grounded: false, sources: [] };
+    }
+    if (model.provider === 'openrouter') {
+      if (!apiKey) throw Object.assign(new Error('Add your OpenRouter API key first.'), { statusCode: 503 });
+      const data = await request(`${apiBase(model)}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'HTTP-Referer': 'http://127.0.0.1:3114', 'X-Title': 'IPA' }, body: JSON.stringify({ model: model.modelId, messages: messages.map(({ role, content }) => ({ role, content })) }) });
+      return { reply: data?.choices?.[0]?.message?.content || '', model: data?.model || model.modelId, provider: model.provider, grounded: false, sources: [] };
     }
     if (model.provider === 'gemini') {
       if (!apiKey) throw Object.assign(new Error('Add an API key for this model in the Model Manager.'), { statusCode: 503 });
@@ -86,6 +93,11 @@ function createModelAdapters({ fetchImpl = globalThis.fetch, timeoutMs = DEFAULT
       const base = safeEndpoint(endpoint || 'http://127.0.0.1:11434', { allowHttp: true });
       const data = await request(`${base}/api/tags`);
       return (data?.models || []).map((item) => ({ id: item.name, name: item.name, contextLength: item.details?.context_length || null }));
+    }
+    if (provider === 'openrouter') {
+      if (!apiKey) throw Object.assign(new Error('Add your OpenRouter API key to show popular models.'), { statusCode: 503 });
+      const data = await request('https://openrouter.ai/api/v1/models?sort=most-popular&output_modalities=text', { headers: { Authorization: `Bearer ${apiKey}` } });
+      return (data?.data || []).filter((item) => item.id && !String(item.id).includes(':free')).slice(0, 7).map((item) => ({ id: item.id, name: item.name || item.id, contextLength: item.context_length || null }));
     }
     if (provider === 'openai' || provider === 'gemini') {
       if (!apiKey) throw Object.assign(new Error('Add an API key for this provider to discover available models.'), { statusCode: 503 });

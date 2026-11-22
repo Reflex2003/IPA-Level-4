@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'ipa-shell-v15';
+const CACHE_NAME = 'ipa-shell-v18';
 const APP_SHELL = [
   '/',
   '/offline.html',
@@ -9,6 +9,9 @@ const APP_SHELL = [
   '/app.js',
   '/manifest.webmanifest',
   '/icon.svg',
+  '/ipa-avatar.png',
+  '/ipa-icon-192.png',
+  '/ipa-icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {

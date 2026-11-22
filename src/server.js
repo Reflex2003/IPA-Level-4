@@ -3,8 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createStatusService, defaultRunAdb } = require('./services/status-service');
 const { createDeviceInfoService } = require('./services/device-info-service');
-const { createAdbTargetService } = require('./services/adb-target-service');
+const { createAdbTargetService, stableAdbDeviceId } = require('./services/adb-target-service');
 const { createAndroidTunnelService } = require('./services/android-tunnel-service');
+const { createNetworkManager } = require('./services/network-manager');
 const { createEntertainmentService } = require('./services/entertainment-service');
 const { createMemoryStore } = require('./core/memory-store');
 const { createTaskService } = require('./core/task-service');
@@ -61,7 +62,7 @@ const HOST = '127.0.0.1';
 const PUBLIC_ROOT = path.join(__dirname, '..', 'public');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const MAX_BODY_BYTES = 128 * 1024;
-const contentTypes = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' };
+const contentTypes = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 function sendJson(response, statusCode, body) {
   response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -104,9 +105,10 @@ function listenApplication(application, { host = HOST, port = DEFAULT_PORT, onEr
   });
 }
 
-function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.resolve(process.env.IPA_DATA_DIR || path.join(projectRoot, 'var')), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = '280403', geminiApiKey = process.env.GEMINI_API_KEY, runAdb, fetchImpl, now, modelAdapters, modelSecretStore } = {}) {
+function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${DEFAULT_PORT}`, 10), projectRoot = PROJECT_ROOT, dataRoot = path.resolve(process.env.IPA_DATA_DIR || path.join(projectRoot, 'var')), memoryPassphrase = process.env.IPA_MEMORY_PASSPHRASE, authPin = '88888888', geminiApiKey = process.env.GEMINI_API_KEY, runAdb, fetchImpl, now, modelAdapters, modelSecretStore } = {}) {
   const adbTargetService = createAdbTargetService({ runAdb: runAdb ? (args) => runAdb(...args) : defaultRunAdb, ...(now ? { now } : {}) });
   const androidTunnelService = createAndroidTunnelService({ runAdb: runAdb ? (args) => runAdb(...args) : defaultRunAdb, port });
+  const networkManager = createNetworkManager();
   const statusService = createStatusService({ runAdb: () => adbTargetService.run(['get-state']), ...(now ? { now } : {}) });
   const deviceInfoService = createDeviceInfoService({ runAdb: (args) => adbTargetService.run(args), ...(now ? { now } : {}) });
   const eventBus = createEventBus({ ...(now ? { now } : {}) });
@@ -136,6 +138,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
   const pairingService = createPairingService({ filePath: path.join(dataRoot, 'state', 'pairings.json'), ...(now ? { now } : {}) });
   const languageVocabulary = createLanguageVocabulary({ filePath: path.join(dataRoot, 'state', 'vocabulary.json'), ...(now ? { now } : {}) });
   const deviceMesh = createDeviceMesh({ filePath: path.join(dataRoot, 'state', 'device-mesh.json'), ...(now ? { now } : {}) });
+  const adbMeshChoiceIds = new Map();
   const contextHandoff = createContextHandoff({ filePath: path.join(dataRoot, 'state', 'context-handoff.json'), ...(now ? { now } : {}) });
   const devicePermissionModel = createDevicePermissionModel();
   const securityGuardian = createSecurityGuardian();
@@ -228,23 +231,49 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         sendJson(response, 200, { status, resources, tasks, reminders, events: recentEvents, audit: recentAudit, models, capabilities: permissionPolicy.list() }); return;
       }
       if (request.method === 'GET' && pathname === '/api/status') { permissionPolicy.assert('status.read'); if (!adbTargetService.selection()) { sendJson(response, 409, { error: 'First choose your phone using Find connected devices.' }); return; } sendJson(response, 200, await statusService.checkDevice()); return; }
+      if (request.method === 'GET' && pathname === '/api/network') { permissionPolicy.assert('network.read'); sendJson(response, 200, await networkManager.snapshot()); return; }
       if (request.method === 'GET' && pathname === '/api/adb/devices') {
         permissionPolicy.assert('device.info.read');
         const previous = adbTargetService.selection();
         const devices = await adbTargetService.discover();
         const selection = adbTargetService.selection();
-        if (selection) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] });
-        else if (previous) deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'offline', capabilities: [] });
+        if (selection) deviceCapabilityManager.update('android-node', { connection: 'online', capabilities: [] });
+        else if (previous) deviceCapabilityManager.update('android-node', { connection: 'offline', capabilities: [] });
+        adbMeshChoiceIds.clear();
+        const instanceCounts = new Map();
+        const discoveredMeshIds = new Set();
+        for (const device of devices) {
+          const modelKey = `${device.model || 'android-device'}|${device.connectionType}`;
+          const instance = (instanceCounts.get(modelKey) || 0) + 1; instanceCounts.set(modelKey, instance);
+          const id = stableAdbDeviceId(device.model, device.connectionType, instance); discoveredMeshIds.add(id); adbMeshChoiceIds.set(device.id, id);
+          const existing = deviceMesh.get(id);
+          const status = device.state === 'device' ? 'connected' : device.state === 'unauthorized' ? 'permission-required' : 'offline';
+          deviceMesh.register({
+            id, name: device.label || device.model || 'Android device', type: 'android', platform: 'android',
+            connectionType: device.connectionType, currentTransport: `${device.connectionType} ADB`,
+            connectionMethods: [`ADB_${String(device.connectionType).toUpperCase()}`],
+            osVersion: device.androidVersion || 'unknown', status, availabilityState: status,
+            health: device.state === 'device' ? 'available' : device.state === 'unauthorized' ? 'permission-required' : 'unavailable',
+            trust: existing?.trust || 'unverified',
+            capabilities: [...new Set([...(existing?.capabilities || []), ...(device.capabilities || [])])],
+          });
+          deviceMesh.update(id, { lastTransportCheck: new Date().toISOString() });
+        }
+        for (const known of deviceMesh.list()) {
+          if (known.id.startsWith('android-adb-') && !discoveredMeshIds.has(known.id)) deviceMesh.update(known.id, { status: 'offline', availabilityState: 'offline', health: 'unavailable' });
+        }
         // Reflect discovered Android node in device mesh (best-effort, no raw identifiers exposed).
+        const priorMeshEntry = deviceMesh.get('android-node');
         const meshEntry = {
           id: 'android-node',
           name: selection?.label || 'Android node',
           type: 'android',
           platform: 'android',
-          connectionType: selection?.transport || 'unknown',
+          connectionType: selection?.connectionType || 'unknown',
+          currentTransport: selection ? `${selection.connectionType} ADB` : 'unknown',
           status: selection ? 'connected' : (devices.length ? 'discovered' : 'offline'),
-          trust: 'unverified',
-          capabilities: ['status.read', 'device.info.read'],
+          trust: priorMeshEntry?.trust || 'unverified',
+          capabilities: priorMeshEntry?.capabilities || ['status.read', 'device.info.read'],
         };
         if (!deviceMesh.get('android-node')) deviceMesh.register(meshEntry);
         else deviceMesh.update('android-node', meshEntry);
@@ -255,9 +284,12 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         permissionPolicy.assert('device.info.read');
         const { id } = await readBody(request);
         const selection = adbTargetService.select(id);
-        deviceCapabilityManager.update('android-node', { trust: 'unverified', connection: 'online', capabilities: [] });
-        if (!deviceMesh.get('android-node')) deviceMesh.register({ id: 'android-node', name: selection?.label || 'Android node', type: 'android', platform: 'android', connectionType: selection?.transport || 'unknown', status: 'connected', trust: 'unverified', capabilities: ['status.read', 'device.info.read'] });
-        else deviceMesh.update('android-node', { name: selection?.label || 'Android node', connectionType: selection?.transport || 'unknown', status: 'connected', trust: 'unverified' });
+        deviceCapabilityManager.update('android-node', { connection: 'online', capabilities: [] });
+        const stableId = adbMeshChoiceIds.get(id);
+        if (stableId) deviceMesh.update(stableId, { status: 'connected', availabilityState: 'connected', health: 'available' });
+        const previousMeshEntry = deviceMesh.get('android-node');
+        if (!previousMeshEntry) deviceMesh.register({ id: 'android-node', name: selection?.label || 'Android node', type: 'android', platform: 'android', connectionType: selection?.connectionType || 'unknown', currentTransport: selection ? `${selection.connectionType} ADB` : 'unknown', status: 'connected', trust: 'unverified', capabilities: ['status.read', 'device.info.read'] });
+        else deviceMesh.update('android-node', { name: selection?.label || 'Android node', connectionType: selection?.connectionType || 'unknown', currentTransport: selection ? `${selection.connectionType} ADB` : 'unknown', status: 'connected' });
         sendJson(response, 200, { selection }); return;
       }
       if (request.method === 'GET' && pathname === '/api/device-capabilities') { permissionPolicy.assert('device.capabilities.read'); sendJson(response, 200, { devices: deviceCapabilityManager.list(), selection: 'Only trusted, online devices with reported and authorized capabilities can be selected.' }); return; }
@@ -284,7 +316,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (request.method === 'GET' && pathname === '/api/model-manager/models') { sendJson(response, 200, { models: await modelManager.list(), defaultModelId: await modelManager.defaultModel(), taskRoutes: await modelManager.routes() }); return; }
       if (request.method === 'POST' && pathname === '/api/model-manager/models') { permissionPolicy.assert('model.manage'); const model = await modelManager.add(await readBody(request)); await auditLog.write('model.add', 'A model configuration was added.', { modelId: model.id, provider: model.provider }); sendJson(response, 201, { model }); return; }
       if (request.method === 'POST' && pathname === '/api/model-manager/discover') { permissionPolicy.assert('model.manage'); const body = await readBody(request); sendJson(response, 200, { models: await modelManager.discover(body) }); return; }
-      if (request.method === 'POST' && pathname === '/api/model-manager/chat') { const body = await readBody(request); const requestedModel = body.modelId ? await modelManager.get(body.modelId) : null; if (requestedModel && ['openai', 'gemini'].includes(requestedModel.provider) && body.allowRemote !== true) { sendJson(response, 403, { error: 'Confirm cloud processing before sending this message.' }); return; } const route = await modelManager.route({ modelId: body.modelId, task: body.task, allowRemote: body.allowRemote === true }); if (route.model && ['openai', 'gemini'].includes(route.model.provider) && body.allowRemote !== true) { sendJson(response, 403, { error: 'Confirm cloud processing before sending this message.' }); return; } const result = await core.handleModel(body); eventBus.publish('model.chat', 'A model response was generated.', { modelId: result.modelId, provider: result.provider, task: result.task }); await auditLog.write('model.chat', 'A model request completed.', { modelId: result.modelId, provider: result.provider, grounded: Boolean(result.grounded) }); sendJson(response, 200, result); return; }
+      if (request.method === 'POST' && pathname === '/api/model-manager/chat') { const body = await readBody(request); const remoteProviders = ['openai', 'gemini', 'openrouter']; const requestedModel = body.modelId ? await modelManager.get(body.modelId) : null; if (requestedModel && remoteProviders.includes(requestedModel.provider) && body.allowRemote !== true) { sendJson(response, 403, { error: 'Confirm cloud processing before sending this message.' }); return; } const route = await modelManager.route({ modelId: body.modelId, task: body.task, allowRemote: body.allowRemote === true }); if (route.model && remoteProviders.includes(route.model.provider) && body.allowRemote !== true) { sendJson(response, 403, { error: 'Confirm cloud processing before sending this message.' }); return; } const result = await core.handleModel(body); eventBus.publish('model.chat', 'A model response was generated.', { modelId: result.modelId, provider: result.provider, task: result.task }); await auditLog.write('model.chat', 'A model request completed.', { modelId: result.modelId, provider: result.provider, grounded: Boolean(result.grounded) }); sendJson(response, 200, result); return; }
       const managedModelMatch = pathname.match(/^\/api\/model-manager\/models\/([a-z0-9._-]+)(?:\/(test|default|secret))?$/i);
       if (managedModelMatch && request.method === 'PATCH' && !managedModelMatch[2]) { permissionPolicy.assert('model.manage'); const model = await modelManager.update(managedModelMatch[1], await readBody(request)); if (!model) { sendJson(response, 404, { error: 'Model not found.' }); return; } sendJson(response, 200, { model }); return; }
       if (managedModelMatch && request.method === 'POST' && managedModelMatch[2] === 'test') { permissionPolicy.assert('model.manage'); sendJson(response, 200, await modelManager.test(managedModelMatch[1])); return; }
@@ -474,11 +506,12 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       if (request.method === 'POST' && pathname === '/api/chat') { const body = await readBody(request); if (typeof body.message !== 'string') { sendJson(response, 400, { error: 'Message is required.' }); return; } const result = await core.handle(body.message, body.conversationId); sendJson(response, 200, result); return; }
       if (request.method === 'POST' && pathname === '/api/chat/clear') { const body = await readBody(request); core.clearConversation(body.conversationId); sendJson(response, 200, { cleared: true }); return; }
       if (request.method === 'GET' && pathname === '/api/diagnostics') {
-        const [resources, tasks, memory, reminders] = await Promise.all([resourceReader(), taskService.list(), memoryStore.list(), automationService.list()]);
-        sendJson(response, 200, { generatedAt: new Date().toISOString(), checks: [
+        const [resources, tasks, memory, reminders, network] = await Promise.all([resourceReader(), taskService.list(), memoryStore.list(), automationService.list(), networkManager.snapshot()]);
+        sendJson(response, 200, { generatedAt: new Date().toISOString(), network, checks: [
           { name: 'Node runtime', state: Number(process.versions.node.split('.')[0]) >= 24 ? 'pass' : 'warning', detail: process.version },
           { name: 'Loopback binding', state: 'pass', detail: `127.0.0.1:${port}` },
           { name: 'Android bridge', state: 'pending', detail: 'Checked only when you request a device status or overview.' },
+          { name: 'Network and Tailscale', state: network.state === 'available' ? 'pass' : network.state === 'degraded' ? 'warning' : 'blocked', detail: `${network.activeTransport} selected from detected local and Tailscale connectivity. ${network.tailscale.authenticated ? `${network.tailscale.peers.filter((peer) => peer.online).length} tailnet peer(s) online.` : network.tailscale.detail || 'Tailscale has no authenticated active network yet.'}` },
           { name: 'Local model', state: 'pending', detail: 'Provider availability is checked only when you select Test connection in Intelligence → Models.' },
           { name: 'Model providers', state: 'pending', detail: `${(await modelManager.list()).length} model configuration(s); provider access is checked only when you select Test connection.` },
           { name: 'Memory encryption', state: memoryStore.isEncryptionConfigured() ? 'pass' : 'pending', detail: memoryStore.isEncryptionConfigured() ? 'Sensitive relationship entries are encrypted at rest.' : 'Sensitive memory is locked until IPA_MEMORY_PASSPHRASE is configured.' },
@@ -495,7 +528,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       sendJson(response, status, { error: status === 500 ? 'The local request failed safely. Check Diagnostics for more information.' : error.message });
     }
   });
-  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, androidTunnelService, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, studyService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelManager, modelSecretStore: modelSecretStoreInstance, knowledgeBase, core, knowledgeGraph, agentRegistry, pairingService, languageVocabulary, deviceMesh, newsService, entertainmentService, autoConnect, devicePermissionModel, securityGuardian, permissionEngine, trustEngine, auditLedger, deviceBridge, platformAdapters, processControlEngine, hardwareControl, systemConfig, filesystemControl, eventEngine, computeOrchestrator, fastestBluetooth, mediaIndex, mediaSearch, appleMusicAdapter, movieBoxAdapter, capabilityRegistry, bluetoothService } };
+  return { server, auth, services: { statusService, deviceInfoService, adbTargetService, androidTunnelService, networkManager, deviceCapabilityManager, visionSessionService, gameAgent, resourceManager, systemDoctor, memoryStore, taskService, studyService, missionService, automationService, eventBus, auditLog, permissionPolicy, modelManager, modelSecretStore: modelSecretStoreInstance, knowledgeBase, core, knowledgeGraph, agentRegistry, pairingService, languageVocabulary, deviceMesh, newsService, entertainmentService, autoConnect, devicePermissionModel, securityGuardian, permissionEngine, trustEngine, auditLedger, deviceBridge, platformAdapters, processControlEngine, hardwareControl, systemConfig, filesystemControl, eventEngine, computeOrchestrator, fastestBluetooth, mediaIndex, mediaSearch, appleMusicAdapter, movieBoxAdapter, capabilityRegistry, bluetoothService } };
 }
 
 if (require.main === module) {

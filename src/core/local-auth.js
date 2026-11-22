@@ -1,14 +1,14 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const PROJECT_ZERO_PIN = '280403';
+const PROJECT_ZERO_PIN = '88888888';
 
 function derive(pin, salt) { return crypto.scryptSync(pin, salt, 32, { N: 16384, r: 8, p: 1 }); }
 
 function loadCredential(filePath, configuredPin) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   if (configuredPin) {
-    if ((configuredPin.length < 8 || configuredPin.length > 64) && configuredPin !== PROJECT_ZERO_PIN) throw new Error('The configured PIN must be 8 to 64 characters, except for the fixed Project Zero PIN.');
+    if (configuredPin.length < 8 || configuredPin.length > 64) throw new Error('The configured PIN must be 8 to 64 characters.');
     const salt = crypto.randomBytes(16);
     const hash = derive(configuredPin, salt);
     fs.writeFileSync(filePath, JSON.stringify({ version: 1, salt: salt.toString('base64'), hash: hash.toString('base64') }), { encoding: 'utf8', mode: 0o600 });

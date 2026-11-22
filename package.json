@@ -9,7 +9,14 @@
     "android:link": "node tools/android-link.js link",
     "android:unlink": "node tools/android-link.js unlink",
     "android:ollama:link": "node tools/android-link.js ollama-link",
-    "android:ollama:unlink": "node tools/android-link.js ollama-unlink"
+    "android:ollama:unlink": "node tools/android-link.js ollama-unlink",
+    "android:build": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-android.ps1",
+    "android:install:spark": "node tools/install-android-apk.js spark",
+    "android:install:a03": "node tools/install-android-apk.js a03",
+    "android:ollama:phone-link:spark": "node tools/android-ollama-phone.js link spark",
+    "android:ollama:phone-unlink:spark": "node tools/android-ollama-phone.js unlink spark",
+    "android:ollama:phone-link:a03": "node tools/android-ollama-phone.js link a03",
+    "android:ollama:phone-unlink:a03": "node tools/android-ollama-phone.js unlink a03"
   },
   "engines": {
     "node": ">=24"

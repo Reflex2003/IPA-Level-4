@@ -26,7 +26,7 @@
       const picker = $('#model-choice'); if (!picker) return;
       const selected = picker.value || data.defaultModelId || '';
       picker.replaceChildren();
-      for (const model of models.filter((item) => item.enabled)) { const option = make('option', `${model.name} · ${model.provider}`); option.value = model.id; picker.append(option); }
+      for (const model of models.filter((item) => item.enabled)) { const option = make('option', `${model.name} · ${model.provider}`); option.value = model.id; option.dataset.provider = model.provider; picker.append(option); }
       picker.value = models.some((model) => model.id === selected && model.enabled) ? selected : (data.defaultModelId || '');
       const badge = $('#model-chat-badge'); if (badge) { badge.className = `pill ${models.some((model) => model.enabled) ? 'pill--green' : 'pill--amber'}`; badge.textContent = models.some((model) => model.enabled) ? `${models.filter((model) => model.enabled).length} MODEL(S) READY` : 'ADD A MODEL'; }
     } catch { /* Network recovery is handled by the main interface. */ }
@@ -54,8 +54,8 @@
       if (!model) { appendBubble('Add or enable a model in Intelligence → Models first.', 'error'); return; }
       const useSearch = mode.value === 'model-search';
       if (useSearch && model.provider !== 'gemini') { appendBubble('Google Search grounding is currently available only for Gemini models.', 'error'); return; }
-      const allowRemote = ['openai', 'gemini'].includes(model.provider) && $('#allow-remote-model')?.checked === true;
-      if (['openai', 'gemini'].includes(model.provider) && !allowRemote) { appendBubble('Check the cloud consent box to send this message to the selected provider.', 'error'); return; }
+      const allowRemote = ['openai', 'gemini', 'openrouter'].includes(model.provider) && $('#allow-remote-model')?.checked === true;
+      if (['openai', 'gemini', 'openrouter'].includes(model.provider) && !allowRemote) { appendBubble('Check the cloud consent box to send this message to the selected provider.', 'error'); return; }
       if ($('#allow-remote-model')) $('#allow-remote-model').checked = false;
       appendBubble(message, 'user'); input.value = ''; $('#chat-status').textContent = model.provider === 'ollama' ? `Asking local Ollama model ${model.name}…` : `Sending this conversation to ${model.provider}…`;
       window.setAvatarState?.('thinking');
@@ -70,7 +70,13 @@
         $('#chat-status').textContent = result.grounded ? `Response ready · ${result.sources.length} web source(s).` : 'Response ready.';
         if (window.speechSynthesis) window.speechSynthesis.cancel();
         window.setAvatarState?.('speaking');
-      } catch (error) { appendBubble(error.message, 'error'); $('#chat-status').textContent = 'No model response was completed.'; window.setAvatarState?.('error'); }
+        window.dispatchEvent(new CustomEvent('ipa-chat-reply', { detail: { text: result.reply } }));
+      } catch (error) {
+        if (/sign in|session/i.test(error.message)) { input.value = message; $('#chat-status').textContent = 'Please sign in to continue. Your message is still here.'; }
+        else { appendBubble(error.message, 'error'); $('#chat-status').textContent = 'No model response was completed.'; }
+        window.setAvatarState?.('error');
+        window.dispatchEvent(new Event('ipa-chat-complete'));
+      }
       setTimeout(() => window.setAvatarState?.('idle'), 1600);
     }, true);
     refreshModels();
