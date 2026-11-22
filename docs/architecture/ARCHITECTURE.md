@@ -1,72 +1,77 @@
-# Architecture
+﻿# IPA Runtime Architecture
 
-## Runtime shape
+## Purpose and current boundary
+
+IPA is a local-first Windows control centre with a browser interface and a Node.js runtime. The laptop runtime currently binds to loopback only. A phone can reach it through the explicit USB ADB reverse tunnel; this is a relay to the laptop, not an independent or peer-to-peer runtime. Static pages can be cached for display, but live APIs require the laptop runtime.
+
+## Runtime flow
 
 ```text
-Browser (local Control Centre)
-       | loopback HTTP + PIN session + CSRF
-       v
-src/server.js ─── IPA Core / intent parser ─── local services
-       |                 |                    ├─ memory + tasks + reminders
-       |                 |                    ├─ policy + model routing
-       |                 |                    ├─ knowledge + plugin registry
-       |                 |                    └─ events + audit + diagnostics
-       └── user-triggered, read-only ADB ───── Android device
+Browser / installed web app
+  -> local session + CSRF + same-origin checks
+  -> Node HTTP API (127.0.0.1)
+  -> IPA Core
+      -> local command parser and session context
+      -> Model Manager -> provider adapter -> Ollama / OpenAI / Gemini
+      -> Memory, tasks, reminders, agents, capabilities
+      -> permission policy, device registry, ADB read-only adapter
+      -> event and audit records
 ```
 
-Node's built-in HTTP server serves static files and JSON APIs. The server binds to `127.0.0.1`; it does not listen on the LAN. The web app never receives raw ADB endpoint details. No dependency installation or large local model is required.
+The model manager is the only model registry/router. `src/core/model-manager.js` owns model records, task preferences, local-first selection, and optional same-provider-class fallback. `src/adapters/model-adapters.js` holds provider-specific HTTP shapes behind one interface. `src/core/model-secret-store.js` keeps Windows API keys in DPAPI-protected files, with environment-variable fallback for OpenAI and Gemini. The UI never reads a secret value back.
 
-## Implemented modules
+## Security and privacy
 
-| Module | Responsibility | State |
-| --- | --- | --- |
-| `src/server.js` | Loopback API, static serving, request bounds, Host/Origin checks, CSP, route assembly | Implemented |
-| `src/core/local-auth.js` | First-run random PIN, salted scrypt verifier, short-lived cookie sessions, CSRF, rate limit | Implemented; local same-user threat model |
-| `src/core/ipa-core.js` | Deterministic command handling and bounded in-process conversation context | Implemented; not generative AI |
-| `src/core/intent-parser.js` | Small allowlisted intents, confidence, multi-step safe sequence, refusal | Implemented; English command patterns |
-| `src/core/memory-store.js` | CRUD/search/import/export; protected relationship/sensitive values | Implemented; optional passphrase |
-| `src/core/task-service.js` | Persistent task records and status | Implemented; subtasks/dependencies not exposed in UI |
-| `src/core/study-service.js` | Local user-authored flashcards, spaced review, and weak-topic summary | Partial; no model-generated explanations |
-| `src/core/automation-service.js` | Persistent one-shot reminders; no command execution | Implemented; UI must remain open to surface due items |
-| `src/core/permission-policy.js` | Capability catalog with high-risk capabilities disabled by default | Implemented |
-| `src/core/device-capability-manager.js` | Device profiles, reported capability states, trust/connection separation, provider selection | Foundation implemented; Android capabilities remain unknown until a trusted adapter reports them |
-| `src/core/vision-session-service.js` | Explicitly authorized, expiring vision-session boundary over injected providers | Session contract implemented; no provider is connected; existing browser preview is separate |
-| `src/core/game-agent.js` | Mode/skill preflight, device/resource gates, adapter readiness | Foundation implemented; no game skill, screen observer, decision engine, or input adapter is connected |
-| `public/vision-engine.js` | Local pixel metrics for brightness, contrast, dark/clipped regions, and edge change | Implemented for user-requested browser frames; no recognition model |
-| `src/core/model-router.js` | Local/cloud abstraction and privacy-first route decision | Interface only; no actual model adapter |
-| `src/core/resource-governor.js` | CPU, memory, storage, process usage snapshot and conservative policy label | Basic local sampling; GPU telemetry unavailable |
-| `src/core/knowledge-base.js` | Source-labelled local knowledge and explicit unknown responses | Minimal built-in source set |
-| `src/core/plugin-registry.js` | Declarative listing of bundled capabilities | No dynamic plugin execution/install |
-| `src/core/event-bus.js`, `audit-log.js` | Bounded in-process events and rotated, redacted local audit records | Implemented |
-| `src/services/` | Existing status service and read-only ADB device overview | Implemented; physical hardware status pending |
-| `src/services/adb-target-service.js` | User-triggered ADB discovery and in-memory selected target; serials stay server-side | Implemented; physical UI recheck pending |
+- The server listens on `127.0.0.1`; it does not expose an unauthenticated LAN service.
+- Sign-in uses the configured Project Zero PIN the configured Project Zero PIN, stored at rest only as a salted scrypt verifier. Failed attempts are rate limited. Test applications may inject a separate PIN.
+- API writes require a valid session, same-origin request, and CSRF token. High-risk actions remain disabled unless their permission is separately granted.
+- Cloud model messages are only sent after the user selects a cloud provider and checks per-message remote consent. Local commands stay local. Personal memory is excluded by default; the chat interface can include relevant non-sensitive entries for one message after an explicit opt-in.
+- Ollama plain HTTP is limited to loopback by default. A private-LAN endpoint requires the user to explicitly trust it; traffic on that network is not encrypted.
+- Logs contain model identifiers and outcomes, not prompts or API keys. Do not put secrets into ordinary memory or project files.
+- A trusted device record does not itself grant every capability. Reported capability, trust, connection, and permission are distinct fields.
 
-## Request flow
+## Implemented components
 
-1. Browser loads static assets and checks whether its local PIN session is active.
-2. Login sets an HttpOnly, SameSite=Strict cookie and returns a per-session CSRF token.
-3. API requests require loopback source, accepted local Host, authenticated session; writes also require same Origin and the CSRF token.
-4. Command parsing maps only the documented local intents. Unknown and external/destructive requests are declined without execution.
-5. ADB calls occur only from explicit status/device buttons or matching commands.
+| Area | Current implementation | Limit |
+|---|---|---|
+| Core | Allowlisted local commands, bounded in-process conversation context, safe refusal | No general OS command execution or autonomous model tool execution |
+| Models | Ollama chat/discovery, OpenAI Responses, Gemini chat and optional Search grounding; registry, edit/test/default/task routes | Vision, streaming, embeddings, and model-triggered tool execution are unsupported; checkboxes record provider metadata only |
+| Memory | Local CRUD/search; sensitive values encrypted when a passphrase is configured | Not automatically fused into model prompts; state backup is separate |
+| Agents | Persistent in-process registry and selection/delegation records | No separate agent processes or autonomous permissioned tools |
+| Devices | Persistent generic device mesh; ADB discovery uses opaque temporary selections; Android status/info remains read-only | No signed remote companion protocol, peer links, automatic identity attestation, or cross-device writes |
+| Capabilities | Registry-backed fuzzy search; device capability manager only reports evidence supplied by an adapter | Search does not create an integration. Bluetooth adapter is currently read-only on Windows |
+| Permissions | Central capability permission policy and local session/CSRF gates | OS-level approvals still need native adapters and user approval |
+| Automation | Persistent one-shot reminders and task records | No general triggers, workflows, background jobs, or remote-device actions |
+| UI | Category navigation, model manager, search, avatar states, four theme choices, static offline shell | Visual checks on every physical display are still needed; avatar is currently in the web shell |
 
-## Data flow
+## Model setup
 
-Runtime JSON data and logs are written under ignored `var/`. State mutations for a given JSON file are serialized within the server process and committed with temp-file + rename, preventing overlapping requests from overwriting each other. This is not a cross-process file lock; run one IPA server against a given `var/` directory. The PIN verifier is salted and does not contain the PIN. Relationship memories and user-flagged sensitive memories use AES-256-GCM when `IPA_MEMORY_PASSPHRASE` is set; without it, sensitive writes are refused. Other categories are plain local JSON and should not contain secrets. User data is never automatically sent to a model or web service.
+1. Open **Intelligence → Models** and add an Ollama, OpenAI, or Gemini model.
+2. For local Ollama on the laptop, the default endpoint is `http://127.0.0.1:11434`.
+3. For a phone-hosted Ollama over authorized USB debugging, run `npm run android:ollama:link`, keep Ollama running on the phone's local port 11434, then use `http://127.0.0.1:11435` as its endpoint in the Model Manager. The helper forwards a host-local TCP port to the selected phone and requires an unambiguous USB device. Remove it with `npm run android:ollama:unlink`. For Wi-Fi instead, configure a trusted private-LAN endpoint and explicitly allow unencrypted HTTP.
+4. For OpenAI or Gemini, provide an API key in the password field. On Windows it is encrypted for the current Windows account using DPAPI; environment variables remain supported. Test the connection before using the model.
+5. Choose a configured model in Chat. Cloud requests require the per-message consent checkbox. Search grounding is available only for Gemini.
 
-## Deferred design
+## Device and distributed operation
 
-Web access/provider allowlists, secure Windows actions, Android companion and authenticated handoff, voice identification, speech recognition, face/object recognition, phoneme/viseme lip-sync, independently sandboxed plugins, and removable-media identity/encryption require separate adapters and threat review. Project Zero USB remains the final phase.
+The device mesh persists reported metadata such as OS version, health, battery, runtime status, tools, capabilities, trust, and permissions. Missing reports remain unknown; the registry does not invent phone identity or hardware state. Existing ADB discovery intentionally avoids returning serials or network endpoints to the browser. The current phone path is laptop-hosted and USB-relayed. Android companion installation, cryptographic device identity, authenticated peer-to-peer transport, sync/conflict handling, and phone-hosted IPA Core are not implemented. Therefore laptop-off operation is limited to browser-cached static pages and capabilities hosted independently by the phone OS; it is not a second IPA runtime.
 
-## Device senses, vision, photography, and games
+## UI and presence
 
-`GET /api/device-capabilities` exposes a small, authenticated profile registry. Each capability uses one of `supported`, `unsupported`, `restricted`, `unavailable`, or `unknown`, with authorization recorded separately. Selection requires a trusted online device and an explicitly reported capability. The current Android node is an unverified placeholder, so its camera, screen, microphone, sensors, location, and controls remain unknown. ADB connectivity alone does not establish trust or prove those capabilities.
+The main navigation groups existing views under Intelligence, Devices, Media, Automation, System, and Security. On small screens, categories use a three-column row and open links in a viewport-level panel. Search reads the capability registry and ranks exact prefixes, word prefixes, substrings, and ordered-character matches. The supported short aliases include `bl` (Bluetooth), `me` (Media), `se` (Permissions/Security), and `qw` (models/Qwen); unsupported integrations such as YouTube are intentionally not registered. Four themes are offered: Forest, Arctic, Graphite, and AMOLED. The avatar state is set through shared runtime helpers for chat activity, but it is not synchronized to other devices.
 
-`src/core/vision-session-service.js` defines provider-backed sessions with a purpose, requesting device, vision device, explicit authorization, expiration, and no image retention by default. The API reports session/provider status; it cannot start a session until a trusted device profile and provider are supplied. The browser camera preview remains explicitly user-started and is not yet routed through this server-side session boundary. Its new local photo helper reports only browser-exposed track settings and simple pixel metrics; still capture and download each require a separate click, and stopping the camera clears the in-page still.
+## Tests and operation
 
-The same vision provider boundary is intended to serve scene understanding, photography, screen observation, and game observation. The browser photo helper measures average brightness, contrast, very dark pixels, clipped highlights, and edge change locally. These are basic indicators, not subject detection or a reliable focus/composition score. Expert photography remains partial: hardware capability discovery → authorized scene/composition analysis → supported camera strategy → user-approved capture/review is not yet connected across devices.
+Run `npm test` from the project directory. `npm start` launches the loopback server; keep a single process per data directory. State and audit files live under ignored `var/`. The phone web view is available only while the laptop server and authorized USB reverse tunnel are active. The system does not make destructive filesystem changes, unrestricted shell calls, silent Bluetooth pairing, or hidden Android access.
 
-`src/core/game-agent.js` currently performs a read-only preflight for Assist, Co-Pilot, and Autonomous modes. It checks user authorization, trusted device state, reported screen capability, registered game skill, available adapters, and the resource governor. No game detection, vision, strategy, touch input, anti-cheat interaction, or gameplay automation is connected; all modes report unavailable until those dependencies exist. Game-specific skills are trusted bundled adapters only; external plugin execution remains disabled.
+## Remaining Project Zero gates
 
-The new state APIs (`/api/device-capabilities`, `/api/vision`, `/api/game-agent`) are authenticated read-only routes and do not contact Android. `GET /api/adb/devices` contacts ADB only after the user presses **Find connected devices**; it returns opaque, short-lived choices and model/version/transport labels, never serials or network endpoints. Duplicate models on USB and wireless are distinguished with safe transport labels and temporary list numbering. Selecting a phone is a CSRF-protected local state change held in server memory only. Status and device-info checks require an explicit selection and use the selected target for every command. Capability discovery and physical hardware checks remain separate evidence gates.
+1. Native Android companion and device-approved permissions.
+2. Signed, encrypted multi-device pairing and peer transport, including revocation and reconnect behavior.
+3. Per-device capability adapters for camera, microphone, files, notifications, Bluetooth writes, and OS operations.
+4. Workflow automation with explicit sensitive-action approval, durable history, retries, and monitoring.
+5. Functional model streaming, embeddings, tool-calling policy, and consent-controlled memory context.
+6. Physical verification on Spark 50 and Galaxy A03, plus visual audit across desktop and phone sizes.
+7. Updated and rendered Project Book after architecture status is confirmed.
 
-The web Control Centre is installable as a mobile web app. Its service worker caches only static public assets and an offline notice; it explicitly bypasses every `/api/` request, so sessions and personal records are not stored in the offline cache. The laptop server remains necessary for live controls, and no native Android companion is present.
+Until these gates are completed, IPA is a useful local-first foundation and control centre, not a finished distributed personal operating layer.

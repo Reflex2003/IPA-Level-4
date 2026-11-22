@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "project": "IPA — Ian's Personal Assistant",
   "owner": "Ian Morgan Mwende",
-  "updatedAt": "2026-11-14",
+  "updatedAt": "2026-11-21",
   "statusDefinitions": {
     "IMPLEMENTED": "Code exists and is integrated, but full behavior has not been verified.",
     "VERIFIED": "The recorded test/evidence scope has actually passed.",
@@ -63,10 +63,10 @@
     },
     {
       "id": "model-routing",
-      "name": "AI/model routing",
-      "status": "BLOCKED",
-      "evidence": "Routing policy exists, but no local model runtime is on PATH; a live Windows check found 0.76 GB free RAM of 7.88 GB total, insufficient evidence for a viable local model workload.",
-      "nextStep": "Reassess after freeing substantial RAM or adding supported resources; cloud routing still needs an explicitly authorized provider."
+      "name": "Unified Model Manager",
+      "status": "IMPLEMENTED",
+      "evidence": "Persistent registry and common adapters for Ollama, OpenAI Responses and Gemini; local-first task routing and per-message cloud consent. Streaming, embeddings and autonomous model tool execution are not implemented.",
+      "nextStep": "Configure provider credentials/endpoints and verify against real services; separately implement and test streaming, embeddings and governed tool execution."
     },
     {
       "id": "voice-output",
@@ -227,7 +227,7 @@
       "name": "Project Zero USB",
       "status": "PARTIAL",
       "evidence": "Preview.14 is staged in a new versioned folder with a verified 49-file manifest and exact tree. It includes the phone-server recovery UI, encrypted state-backup CLI, restore instructions, and an explicit restored-data launcher setting. Earlier releases remain preserved.",
-      "nextStep": "Manually run preview.14's launcher and first-run PIN check; active-state encryption, removal recovery, hot-switching and second-host validation remain."
+      "nextStep": "Manually launch preview.21 and sign in with the configured PIN; active-state encryption, removal recovery, hot-switching and second-host validation remain."
     },
     {
       "id": "recovery-sync-backup",
@@ -242,6 +242,13 @@
       "status": "PARTIAL",
       "evidence": "Technical project book and architecture docs exist; Word/LibreOffice visual rendering is unavailable in this environment.",
       "nextStep": "Review layout in a document renderer on a machine with Word or LibreOffice."
+    },
+    {
+      "id": "gemini-chat",
+      "name": "Gemini provider adapter",
+      "status": "IMPLEMENTED",
+      "evidence": "Gemini uses the shared model manager and adapter interface with optional Search grounding; live requests require a configured key and explicit cloud consent.",
+      "nextStep": "Configure a private API key on the IPA server, restart, then manually check chat with and without Search grounding and source links."
     },
     {
       "id": "context-handoff",

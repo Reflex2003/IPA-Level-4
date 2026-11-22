@@ -26,7 +26,7 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
     } catch { /* best effort */ }
   }
 
-  function register({ id, name, type, platform, connectionType, endpoint, capabilities = [], resources = {}, trust, status, permissions = [], linked } = {}) {
+  function register({ id, name, type, platform, connectionType, endpoint, capabilities, resources = {}, trust, status, permissions, linked, mediaAccess, osVersion, battery, health, runtimeStatus, tools } = {}) {
     if (!id) return null;
     const existing = devices.get(id);
     const device = {
@@ -41,6 +41,11 @@ function createDeviceMesh({ filePath, now = () => new Date() } = {}) {
       trust: trust || existing?.trust || 'unverified',
       status: status || existing?.status || 'offline',
       mediaAccess: typeof mediaAccess === 'boolean' ? mediaAccess : (existing?.mediaAccess ?? false),
+      osVersion: String(osVersion || existing?.osVersion || 'unknown'),
+      battery: battery && typeof battery === 'object' ? battery : (existing?.battery || null),
+      health: String(health || existing?.health || (status === 'connected' || status === 'active' ? 'available' : 'unknown')),
+      runtimeStatus: String(runtimeStatus || existing?.runtimeStatus || 'unknown'),
+      tools: Array.isArray(tools) ? [...new Set(tools.filter((item) => typeof item === 'string'))] : (existing?.tools || []),
       lastSeen: existing?.lastSeen || null,
       permissions: Array.isArray(permissions) ? [...permissions] : (existing?.permissions || []),
       linked: typeof linked === 'boolean' ? linked : Boolean(existing?.linked),

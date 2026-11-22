@@ -1,8 +1,9 @@
 const { createAdbTargetService } = require('./adb-target-service');
 
-function createAndroidTunnelService({ runAdb, port = 3114 } = {}) {
+function createAndroidTunnelService({ runAdb, port = 3114, ollamaLocalPort = 11435, ollamaDevicePort = 11434 } = {}) {
   if (typeof runAdb !== 'function') throw new TypeError('runAdb must be provided.');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new TypeError('port must be a valid local port.');
+  if (![ollamaLocalPort, ollamaDevicePort].every((value) => Number.isInteger(value) && value >= 1024 && value <= 65535) || ollamaLocalPort === ollamaDevicePort) throw new TypeError('Ollama tunnel ports must be distinct valid TCP ports.');
   const adb = createAdbTargetService({ runAdb });
 
   async function runSelected(args) {
@@ -28,8 +29,8 @@ function createAndroidTunnelService({ runAdb, port = 3114 } = {}) {
     if (!connected.length) throw new Error('No connected Android device found. Connect a trusted phone and retry.');
 
     if (preferredSerial) {
-      // Match by model/label is not possible without serial exposure; allow callers to preselect via adb target APIs.
-      // As a fallback for tool usage, prefer an already-reverse-mapped device when multiple are present.
+      const selection = adb.selectBySerial(preferredSerial);
+      return connected.find((device) => device.id === selection.id);
     }
 
     if (connected.length === 1) return connected[0];
@@ -80,7 +81,29 @@ function createAndroidTunnelService({ runAdb, port = 3114 } = {}) {
     }, preferredSerial);
   }
 
-  return { link, unlink };
+  async function linkOllama(preferredSerial) {
+    return withSelectedTarget(async () => {
+      await runSelected(['forward', `tcp:${ollamaLocalPort}`, `tcp:${ollamaDevicePort}`]);
+      const { stdout = '' } = await runSelected(['forward', '--list']);
+      const linked = stdout.split(/\r?\n/).some((line) => line.trim().endsWith(`tcp:${ollamaLocalPort} tcp:${ollamaDevicePort}`));
+      if (!linked) throw new Error('The phone Ollama tunnel could not be verified. No model connection was confirmed.');
+      return { linked: true, localPort: ollamaLocalPort, devicePort: ollamaDevicePort, endpoint: `http://127.0.0.1:${ollamaLocalPort}`, message: `Ollama is forwarded from the selected phone. In Intelligence → Models, use endpoint http://127.0.0.1:${ollamaLocalPort}. The phone must have its Ollama API running on port ${ollamaDevicePort}.` };
+    }, preferredSerial);
+  }
+
+  async function unlinkOllama(preferredSerial) {
+    return withSelectedTarget(async () => {
+      const { stdout = '' } = await runSelected(['forward', '--list']);
+      const existing = stdout.split(/\r?\n/).some((line) => line.trim().endsWith(`tcp:${ollamaLocalPort} tcp:${ollamaDevicePort}`));
+      if (!existing) return { linked: false, localPort: ollamaLocalPort, message: 'No phone Ollama tunnel was found.' };
+      await runSelected(['forward', '--remove', `tcp:${ollamaLocalPort}`]);
+      const after = await runSelected(['forward', '--list']);
+      const linked = String(after.stdout || '').split(/\r?\n/).some((line) => line.trim().endsWith(`tcp:${ollamaLocalPort} tcp:${ollamaDevicePort}`));
+      return { linked, localPort: ollamaLocalPort, message: linked ? 'The phone Ollama tunnel is still present.' : 'Phone Ollama tunnel removed.' };
+    }, preferredSerial);
+  }
+
+  return { link, unlink, linkOllama, unlinkOllama };
 }
 
 module.exports = { createAndroidTunnelService };

@@ -15,6 +15,9 @@ test('control centre groups features into five primary sections', async () => {
   for (const view of ['dashboard', 'chat', 'memory', 'devices', 'resource-manager', 'system-doctor', 'tasks', 'automation', 'missions', 'study', 'knowledge', 'entertainment', 'knowledge-graph', 'agents', 'pairing', 'news', 'device-mesh', 'media', 'handoff', 'models', 'plugins', 'security', 'diagnostics', 'settings', 'project-zero']) {
     assert.ok(html.includes(`data-view="${view}"`), `missing control centre view: ${view}`);
   }
+  for (const obsolete of ['deep-space', 'electric-blue', 'cyan-aurora', 'violet-pulse', 'obsidian', 'titanium', 'minimal-light']) {
+    assert.ok(!html.includes(`value="${obsolete}"`), `obsolete theme remains selectable: ${obsolete}`);
+  }
 });
 
 test('compact navigation uses the H D C V M A S P letter shortcuts and persists the choice', async () => {
@@ -41,12 +44,22 @@ test('compact navigation uses the H D C V M A S P letter shortcuts and persists 
   }
 });
 
-test('settings exposes the full premium theme list', async () => {
+test('settings exposes the four supported premium themes', async () => {
   const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
   const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
 
-  for (const theme of ['deep-space', 'electric-blue', 'cyan-aurora', 'violet-pulse', 'obsidian', 'titanium', 'minimal-light']) {
+  for (const theme of ['forest', 'arctic', 'graphite', 'amoled']) {
     assert.ok(html.includes(`value="${theme}"`), `missing theme option: ${theme}`);
     assert.ok(styles.includes(`body.theme-${theme}`), `missing theme styles: ${theme}`);
   }
+  for (const obsolete of ['deep-space', 'electric-blue', 'cyan-aurora', 'violet-pulse', 'obsidian', 'titanium', 'minimal-light']) {
+    assert.ok(!html.includes(`value="${obsolete}"`), `obsolete theme remains selectable: ${obsolete}`);
+    assert.ok(!styles.includes(`body.theme-${obsolete}`), `obsolete theme styles remain: ${obsolete}`);
+  }
+});
+
+test('sign-in form accepts the configured six-digit Project Zero PIN without displaying it', async () => {
+  const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
+  assert.match(html, /id="login-pin"[^>]*minlength="6"/);
+  assert.doesNotMatch(html, /280403/);
 });

@@ -1,13 +1,14 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const PROJECT_ZERO_PIN = '280403';
 
 function derive(pin, salt) { return crypto.scryptSync(pin, salt, 32, { N: 16384, r: 8, p: 1 }); }
 
 function loadCredential(filePath, configuredPin) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   if (configuredPin) {
-    if (configuredPin.length < 8 || configuredPin.length > 64) throw new Error('IPA_PIN must be 8 to 64 characters.');
+    if ((configuredPin.length < 8 || configuredPin.length > 64) && configuredPin !== PROJECT_ZERO_PIN) throw new Error('The configured PIN must be 8 to 64 characters, except for the fixed Project Zero PIN.');
     const salt = crypto.randomBytes(16);
     const hash = derive(configuredPin, salt);
     fs.writeFileSync(filePath, JSON.stringify({ version: 1, salt: salt.toString('base64'), hash: hash.toString('base64') }), { encoding: 'utf8', mode: 0o600 });
@@ -20,7 +21,7 @@ function loadCredential(filePath, configuredPin) {
     if (record.version !== 1 || salt.length !== 16 || hash.length !== 32) throw new Error('invalid');
     return { salt, hash, firstRunPin: null };
   } catch (error) {
-    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw new Error('Local authentication file is invalid. Set IPA_PIN to repair it.');
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw new Error('Local authentication file is invalid. Restore a valid local authentication file.');
     const pin = crypto.randomInt(0, 100000000).toString().padStart(8, '0');
     const salt = crypto.randomBytes(16);
     const hash = derive(pin, salt);
@@ -29,7 +30,7 @@ function loadCredential(filePath, configuredPin) {
   }
 }
 
-function createLocalAuth({ filePath = path.join(process.cwd(), 'var', 'state', 'auth.json'), configuredPin = process.env.IPA_PIN, now = () => Date.now(), maxAttempts = 5, windowMs = 10 * 60 * 1000 } = {}) {
+function createLocalAuth({ filePath = path.join(process.cwd(), 'var', 'state', 'auth.json'), configuredPin = PROJECT_ZERO_PIN, now = () => Date.now(), maxAttempts = 5, windowMs = 10 * 60 * 1000 } = {}) {
   const credential = loadCredential(filePath, configuredPin);
   const sessions = new Map();
   const failures = [];
@@ -58,4 +59,4 @@ function createLocalAuth({ filePath = path.join(process.cwd(), 'var', 'state', '
   return { login, session, logout, cookie, firstRunPin: credential.firstRunPin, configured: true };
 }
 
-module.exports = { createLocalAuth };
+module.exports = { createLocalAuth, PROJECT_ZERO_PIN };

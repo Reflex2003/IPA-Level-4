@@ -11,6 +11,7 @@ const { createAgentRegistry } = require('../src/core/agent-registry');
 const { createLanguageVocabulary } = require('../src/core/language-vocabulary');
 const { createDeviceMesh } = require('../src/core/device-mesh');
 const { createNewsService } = require('../src/services/news-service');
+const { createCapabilityRegistry } = require('../src/core/capability-registry');
 
 async function freePort() {
   const probe = net.createServer();
@@ -19,6 +20,27 @@ async function freePort() {
   await new Promise((resolve) => probe.close(resolve));
   return port;
 }
+
+test('device mesh registration keeps reported runtime metadata and preserves the single capability identity', () => {
+  const mesh = createDeviceMesh();
+  const device = mesh.register({ id: 'phone-test', name: 'Test phone', type: 'android', status: 'connected', osVersion: 'Android 16', battery: { percent: 72 }, tools: ['camera.preview'] });
+  assert.equal(device.osVersion, 'Android 16');
+  assert.equal(device.battery.percent, 72);
+  assert.deepEqual(device.tools, ['camera.preview']);
+  assert.equal(device.health, 'available');
+  const updated = mesh.register({ id: 'phone-test', name: 'Renamed phone' });
+  assert.equal(updated.osVersion, 'Android 16');
+  assert.deepEqual(updated.tools, ['camera.preview']);
+});
+
+test('capability search resolves short user prefixes from the registry and labels read-only Bluetooth accurately', () => {
+  const registry = createCapabilityRegistry();
+  assert.ok(registry.search('bl').some((item) => item.id === 'bluetooth'));
+  assert.ok(registry.search('me').some((item) => item.id === 'media'));
+  assert.ok(registry.search('se').some((item) => item.id === 'permissions'));
+  assert.ok(registry.search('qw').some((item) => item.id === 'models'));
+  assert.deepEqual(registry.get('bluetooth').actions, ['inspect', 'list']);
+});
 
 test('knowledge graph links nodes and reports neighbors', () => {
   const g = createKnowledgeGraph();

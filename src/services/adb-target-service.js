@@ -77,11 +77,18 @@ function createAdbTargetService({ runAdb, now = () => new Date() } = {}) {
     return { ...selectedDevice };
   }
 
+  function selectBySerial(serial) {
+    const candidate = [...candidates.values()].find((item) => item.serial === serial && item.state === 'device');
+    if (!candidate) throw Object.assign(new Error('The requested Android connection is not in the latest scan.'), { statusCode: 404 });
+    select(candidate.id);
+    return list().find((item) => item.id === candidate.id);
+  }
+
   function run(args = []) {
     return runAdb(selectedSerial ? ['-s', selectedSerial, ...args] : args);
   }
 
-  return { discover, list, selection, select, run };
+  return { discover, list, selection, select, selectBySerial, run };
 }
 
 module.exports = { createAdbTargetService, connectionTypeFor };

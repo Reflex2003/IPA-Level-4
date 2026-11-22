@@ -42,6 +42,7 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ipa-server-'));
   const port = await freePort();
   const calls = [];
+  let ollamaForwarded = false;
   const app = createApplication({
     port,
     projectRoot: path.resolve(__dirname, '..'),
@@ -52,6 +53,9 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
       calls.push(args);
       if (args[0] === 'devices') return { stdout: 'List of devices attached\nprivate-target:46281 device\n' };
       const command = args.join(' ');
+      if (command.includes('forward --list')) return { stdout: ollamaForwarded ? 'private-target:46281 tcp:11435 tcp:11434\n' : '' };
+      if (command.includes('forward tcp:11435 tcp:11434')) { ollamaForwarded = true; return { stdout: '' }; }
+      if (command.includes('forward --remove tcp:11435')) { ollamaForwarded = false; return { stdout: '' }; }
       if (command.includes('get-state')) return { stdout: 'device\n' };
       if (command.includes('ro.product.model')) return { stdout: 'Mock Android\n' };
       if (command.includes('ro.build.version.release')) return { stdout: '16\n' };
@@ -146,12 +150,21 @@ test('Control Centre enforces local sign-in, CSRF, loopback host, and request co
     const selected = await fetch(`${base}/api/adb/select`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: scanData.devices[0].id }) });
     assert.equal(selected.status, 200);
 
+    const phoneOllama = await fetch(`${base}/api/adb/ollama/link`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(phoneOllama.status, 200, await phoneOllama.clone().text());
+    const phoneOllamaResult = await phoneOllama.json();
+    assert.equal(phoneOllamaResult.endpoint, 'http://127.0.0.1:11435');
+    assert.equal(JSON.stringify(phoneOllamaResult).includes('private-target'), false);
+    const phoneOllamaRemove = await fetch(`${base}/api/adb/ollama/unlink`, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'X-IPA-Token': session.csrfToken, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(phoneOllamaRemove.status, 200);
+    assert.equal((await phoneOllamaRemove.json()).linked, false);
+
     const status = await fetch(`${base}/api/status`, { headers: { Cookie: cookie } });
     assert.equal(status.status, 200);
     assert.equal((await status.json()).androidNode.state, 'available');
     const deviceInfo = await fetch(`${base}/api/device-info`, { headers: { Cookie: cookie } });
     assert.equal((await deviceInfo.json()).androidNode.model, 'Mock Android');
-    assert.equal(calls.length, 7);
+    assert.ok(calls.filter((args) => args.includes('forward')).length >= 5, 'phone Ollama was explicitly forwarded and removed over ADB');
 
     const headers = await fetch(base);
     assert.equal(headers.status, 200);

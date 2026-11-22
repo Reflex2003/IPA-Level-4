@@ -7,7 +7,9 @@
     "start": "node src/server.js",
     "test": "node --test",
     "android:link": "node tools/android-link.js link",
-    "android:unlink": "node tools/android-link.js unlink"
+    "android:unlink": "node tools/android-link.js unlink",
+    "android:ollama:link": "node tools/android-link.js ollama-link",
+    "android:ollama:unlink": "node tools/android-link.js ollama-unlink"
   },
   "engines": {
     "node": ">=24"

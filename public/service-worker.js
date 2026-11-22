@@ -1,9 +1,11 @@
-const CACHE_NAME = 'ipa-shell-v11';
+﻿const CACHE_NAME = 'ipa-shell-v15';
 const APP_SHELL = [
   '/',
   '/offline.html',
   '/styles.css',
   '/vision-engine.js',
+  '/model-manager.js',
+  '/model-chat.js',
   '/app.js',
   '/manifest.webmanifest',
   '/icon.svg',

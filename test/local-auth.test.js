@@ -31,16 +31,16 @@ test('local sign-in rate limits repeated failures', async () => {
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });
 
-test('first-run PIN is generated once and only its salted verifier is persisted', async () => {
+test('Project Zero PIN is configured and only its salted verifier is persisted', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ipa-auth-'));
   try {
     const filePath = path.join(directory, 'auth.json');
     const auth = createLocalAuth({ filePath });
-    assert.match(auth.firstRunPin, /^\d{8}$/);
-    assert.ok(auth.login(auth.firstRunPin));
+    assert.equal(auth.firstRunPin, null);
+    assert.ok(auth.login('280403'));
     const secondStart = createLocalAuth({ filePath });
     assert.equal(secondStart.firstRunPin, null);
-    assert.ok(secondStart.login(auth.firstRunPin));
-    assert.doesNotMatch(await fs.readFile(filePath, 'utf8'), new RegExp(auth.firstRunPin));
+    assert.ok(secondStart.login('280403'));
+    assert.doesNotMatch(await fs.readFile(filePath, 'utf8'), /280403/);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

@@ -1,4 +1,4 @@
-# IPA Level 4
+﻿# IPA Level 4
 
 **Ian's Personal Assistant** is a local-first assistant workspace for an 8 GB Windows laptop and Android devices. The current release is a lightweight local Control Centre and deterministic command assistant. It does not claim that unimplemented AI or hardware features are available.
 
@@ -11,7 +11,7 @@ cd C:\IPA-Level-4
 npm start
 ```
 
-Open `http://127.0.0.1:3114`. At first start, the terminal prints an eight-digit access PIN once. Keep it private; the stored credential is a salted verifier under the ignored `var/` folder. The service binds to loopback only. Stop it with `Ctrl+C`.
+Open `http://127.0.0.1:3114`. The configured Project Zero access PIN is the configured Project Zero PIN. It is stored at rest only as a salted scrypt verifier under the ignored `var/` folder and is not printed or exposed by diagnostics. The service binds to loopback only. Stop it with `Ctrl+C`.
 
 If startup says the address is already in use, IPA is already running in another terminal. Use the open IPA page, or stop that running IPA process before starting another copy; the project will not terminate it automatically.
 
@@ -19,12 +19,13 @@ Optional local settings (set in the PowerShell window before `npm start`):
 
 ```powershell
 $env:IPA_PORT = "3114"
-$env:IPA_PIN = "choose-a-private-passphrase-at-least-8-characters"
 $env:IPA_MEMORY_PASSPHRASE = "a-different-private-passphrase"
 npm start
 ```
 
-`IPA_PIN` replaces the local sign-in PIN on the next start. `IPA_MEMORY_PASSPHRASE` enables encrypted relationship memories and any memory explicitly marked sensitive. Never commit these values. Without the memory passphrase, ordinary memory entries are local JSON; sensitive entries are refused or remain encrypted and locked. Device checks use ADB only after an explicit button press or tunnel command. ADB can be selected with `IPA_ADB_PATH` when it is not installed in the usual Windows SDK location.
+`IPA_MEMORY_PASSPHRASE` enables encrypted relationship memories and any memory explicitly marked sensitive. Never commit these values. Without the memory passphrase, ordinary memory entries are local JSON; sensitive entries are refused or remain encrypted and locked. Device checks use ADB only after an explicit button press or tunnel command. ADB can be selected with `IPA_ADB_PATH` when it is not installed in the usual Windows SDK location.
+
+Open Intelligence > Models to add Ollama, OpenAI, or Gemini. API keys are entered through the model form and protected on Windows with DPAPI. Environment variables `OPENAI_API_KEY` and `GEMINI_API_KEY` can supply server-side defaults. For cloud chat, check the per-message consent box.
 
 ### Open the Control Centre on the Spark 50
 
@@ -32,9 +33,9 @@ With IPA running and the phone connected by USB debugging, run `npm run android:
 
 ### Project Zero USB preview
 
-The current preview is staged at `E:\IPA-Project-Zero\releases\0.1.0-preview.14`. Its 49-file, 510,984-byte SHA-256 manifest and exact release-tree check passed; it includes the persistent Android connection recovery message and retry action. Preview.11's isolated login, health, app shell, feature registry, Resource Manager, and System Doctor checks passed with temporary runtime data kept on the laptop. Preview.13 was separately smoke-checked from its USB source: shell, login, health, features, and Resource Manager returned HTTP 200 using temporary laptop data. Earlier release folders remain preserved. Build a later preview with a new release name, for example `node tools/project-zero/package.js --target E:\IPA-Project-Zero --release 0.1.0-preview.15`; the builder does not overwrite an existing versioned release or format the drive. On the USB, run `Start-IPA.cmd`; the host must provide Node.js 24 or newer. The manifest detects accidental changes but is not a signed authenticity guarantee.
+The next versioned preview includes in-app Connect/Disconnect controls for phone-hosted Ollama over authorized USB debugging. The control forwards the phone's local Ollama API to laptop localhost; it is separate from the reverse tunnel that lets the phone browser open IPA. Older release folders remain preserved. The package manifest checks accidental file changes and is not a signed authenticity guarantee.
 
-The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. The launcher and first-run PIN flow still need a manual check. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
+The preview stores fresh runtime state in its own USB `data` folder and does not copy laptop memory or credentials. Ordinary state is not encrypted at rest in this preview, so do not save sensitive information there. The new release must be launched and its sign-in checked manually. Stop the server with `Ctrl+C` before removing the USB. Hot-switching and state synchronization are not implemented.
 
 ## What works now
 
@@ -50,9 +51,10 @@ The preview stores fresh runtime state in its own USB `data` folder and does not
 - Device capability profiles, a shared vision-session contract, and Game Agent readiness checks. Android capabilities remain unknown until reported; no physical vision provider or game control adapter is connected.
 - User-activated camera preview with local light/contrast/edge checks, a composition grid, and an explicit still-save action; browser speech synthesis with word-boundary mouth cues where supported.
 - Installable mobile web app shell. It caches only public UI assets and an offline notice; private API responses and sign-in data are never cached, and live controls still need the laptop IPA server.
-- Local knowledge sources, model registry/routing interfaces, capability policy, and a declarative bundled-module registry.
+- Local knowledge sources, a persistent Model Manager with Ollama/OpenAI/Gemini adapters, per-message remote consent, task routing, and capability policy. Windows API keys use DPAPI-backed storage; environment-key configuration remains available.
+- Optional Gemini Search grounding, bounded recent context, and visible source links when configured.
 
-The UI is English. IPA's sample response uses concise Nairobi/Campus Sheng. No external AI provider, search service, Android companion app, or plugin code is enabled.
+The UI and explanations are in English. Gemini is optional and makes no request until you choose a Gemini chat mode and send a message. No Android companion app or authenticated peer-to-peer device transport is enabled. The PWA is a phone-accessible view of the laptop runtime; it does not keep IPA running when the laptop is off. Phone-hosted Ollama can use the approved USB forward described above or an explicitly trusted private-LAN endpoint.
 
 ## Encrypted state backup
 
@@ -63,7 +65,7 @@ Use `node tools/state-backup.js create <data-directory> <new-backup-file>` or `r
 | Path | Purpose |
 | --- | --- |
 | `src/server.js` | Loopback HTTP app and API routing |
-| `src/core/` | Authentication, memory, tasks, reminders, intent, permissions, routing, audit and resources |
+| `src/core/` | Authentication, memory, tasks, reminders, intent, model registry, permissions, audit and resources |
 | `src/services/` | Read-only status/device-info adapters and the in-memory ADB target picker |
 | `public/` | Local web Control Centre |
 | `test/` | Automated tests and safe hardware mocks |
@@ -82,6 +84,6 @@ Hardware-dependent behavior is marked **PENDING** until checked with the real de
 
 ## Roadmap status
 
-The laptop Control Centre and safe local MVP are implemented. The latest phone picker needs the current server process restarted before its browser-based Spark 50 check. Project Zero now has a portable preview on the prepared SanDisk drive, but it is not a full portable IPA: encrypted full-state data, removal recovery, hot-switching, multi-host compatibility, and a signed release are still pending. Full production readiness also needs offline speech recognition, a practical model runtime, semantic vision, Android companion/sync, Windows action permissions, and a safe plugin sandbox.
+The laptop Control Centre, local command MVP, and shared Ollama/OpenAI/Gemini model manager are implemented. Start the updated server before the phone check; the previous process was not running during this update. The Spark 50 screen still needs a visual check. Project Zero now has a portable preview on the prepared SanDisk drive, but it is not a full portable IPA: encrypted full-state data, removal recovery, hot-switching, multi-host compatibility, and a signed release are still pending. Full production readiness also needs offline speech recognition, a practical model runtime, semantic vision, Android companion/sync, Windows action permissions, and a safe plugin sandbox.
 
 See [Start Here](docs/START-HERE.md), [Architecture](docs/architecture/ARCHITECTURE.md), [Security](docs/architecture/security-architecture.md), [Milestones](docs/MILESTONES.md), and [Test Plan](tests/plans/TEST-PLAN.md).

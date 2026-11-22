@@ -39,6 +39,7 @@ const CAPABILITIES = Object.freeze({
   'security.guardian.read': { risk: 'low', enabled: true },
   'security.guardian.write': { risk: 'high', enabled: true },
   'model.cloud': { risk: 'high', enabled: false },
+  'model.manage': { risk: 'medium', enabled: true },
   'plugin.execute': { risk: 'high', enabled: false },
   'device.write': { risk: 'high', enabled: false },
   'automation.execute': { risk: 'high', enabled: false },

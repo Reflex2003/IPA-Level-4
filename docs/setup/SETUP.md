@@ -35,11 +35,11 @@ The following is a historical verification record supplied during setup. Re-chec
 
 1. Open PowerShell and run `cd C:\IPA-Level-4`.
 2. Run `npm start`.
-3. Keep the terminal private and note the first-run PIN printed once.
+3. Sign in with the configured Project Zero PIN the configured Project Zero PIN; it is never printed by the application.
 4. Open `http://127.0.0.1:3114` and enter that PIN.
 5. Use the Devices page only when you want a real ADB check.
 
-Optional: set `IPA_PIN` and `IPA_MEMORY_PASSPHRASE` in the terminal before startup. See the [configuration guide](../../configs/CONFIGURATION-GUIDE.md).
+Optional: set `IPA_MEMORY_PASSPHRASE` in the terminal before startup. The configured sign-in PIN is fixed for this implementation. See the [configuration guide](../../configs/CONFIGURATION-GUIDE.md).
 
 ## Connection hygiene
 

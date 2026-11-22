@@ -2,7 +2,7 @@
   "project": "IPA — Ian's Personal Assistant",
   "level": "IPA Level 4 / Project Zero",
   "owner": "Ian Morgan Mwende",
-  "checkpointDate": "2026-11-14",
+  "checkpointDate": "2026-11-22",
   "repository": {
     "baseCommit": "0e7d827",
     "workingChangesCommitted": false,
@@ -21,25 +21,26 @@
       "tools/state-backup.js and docs/operations/BACKUP-RECOVERY.md",
       "UI/server/resource-manager/status-service and related test updates",
       "control-centre five-section navigation, compact Android letter navigation and full premium theme set",
-      "adb auto-connect change callback and reconnect event reporting"
+      "adb auto-connect change callback and reconnect event reporting",
+      "optional Gemini API chat and Google Search grounding integration"
     ]
   },
   "runtime": {
     "nodeRequirement": ">=24",
     "httpHost": "127.0.0.1",
     "httpPort": 3114,
-    "existingProcessHasNewCode": true,
+    "existingProcessHasNewCode": null,
     "manualRestartRequired": false,
     "startupPortConflictHasFriendlyMessage": true
   },
   "verification": {
     "automatedTests": {
       "command": "npm test",
-      "passed": 76,
+      "passed": 92,
       "failed": 0,
       "skipped": 1,
-      "nodeVersion": "26.13.1",
-      "lastRun": "2026-11-14"
+      "nodeVersion": "v26.13.1",
+      "lastRun": "2026-11-22"
     },
     "android": {
       "model": "TECNO KN4",
@@ -64,7 +65,18 @@
         "batteryStatus": "charging(usb)",
         "connectionType": "usb",
         "adbStatus": "authorized",
-        "capabilities": ["vision.camera", "vision.screen", "audio.input", "audio.output", "sensor.read", "location.read", "input.control", "system.resources", "storage.read", "network.status"],
+        "capabilities": [
+          "vision.camera",
+          "vision.screen",
+          "audio.input",
+          "audio.output",
+          "sensor.read",
+          "location.read",
+          "input.control",
+          "system.resources",
+          "storage.read",
+          "network.status"
+        ],
         "wifiIp": "192.168.100.22",
         "wifiSsid": "IAN-PC"
       },
@@ -77,16 +89,17 @@
       "file": "docs/IPA-Level-4-Project-Book.docx",
       "structurallyInspected": true,
       "figures": 6,
-      "visualRender": "unavailable: Word and LibreOffice are not installed"
+      "visualRender": "unavailable: Word and LibreOffice are not installed",
+      "revisionStatus": "Historical DOCX not visually refreshed; docs/architecture/ARCHITECTURE.md and docs/architecture/PROJECT-ZERO-REVISION.md are the current architecture references."
     },
     "projectZero": {
       "drive": "E: (SanDisk Cruzer Blade, FAT32)",
-      "release": "0.1.0-preview.14",
-      "filesVerified": 49,
-      "packageBytes": 510984,
-      "integrity": "manifest hashes and exact release-tree inventory passed; verifier rejects unlisted files, duplicate paths, and symlinks",
+      "release": "0.1.0-preview.24",
+      "filesVerified": 86,
+      "packageBytes": 795359,
+      "integrity": "86 manifest hashes and exact release-tree check passed",
       "isolatedUsbCodeSmoke": "Preview.14 packages encrypted state backup/restore, the explicit restored-data launcher setting, and corrected instructions that keep backup/restore data outside the verified release tree. The package builder performs its 49-file manifest/tree verification. Preview.13's USB-source shell, login, health, features, and Resource Manager smoke returned HTTP 200 with temporary state on the laptop. Preview.11's broader System Doctor/package-integrity smoke also passed. Service-worker v5 invalidates the older static shell.",
-      "launcherOnUsb": "Start-IPA.cmd not run; launcher and fresh PIN flow remain manual",
+      "launcherOnUsb": "Not run; configured PIN sign-in and live provider/device behavior remain manual. Phone Ollama USB-forward controls are packaged but require an authorized physical Android connection to verify.",
       "temporarySmokeState": "preview.6 through preview.14 data folders remain isolated; prior preview.4 test-only data remains isolated in preview.4",
       "hotSwitch": "not implemented"
     }
@@ -124,8 +137,8 @@
     },
     {
       "id": "model-routing",
-      "status": "foundation-only",
-      "evidence": "Privacy-aware routing registry and loopback endpoint probe; no model runtime or model is installed/configured"
+      "status": "implemented",
+      "evidence": "Single persistent Model Manager with Ollama, OpenAI Responses and Gemini adapters, explicit cloud consent, task routes, provider discovery and tests. Real provider credentials/endpoints remain user-configured; streaming, embeddings and autonomous tool calls are not implemented."
     },
     {
       "id": "voice",
@@ -195,7 +208,7 @@
     {
       "id": "android-companion",
       "status": "not-started",
-      "evidence": "No native Android app or authenticated cross-device handoff"
+      "evidence": "No native Android app, independent phone-hosted IPA runtime, or authenticated multi-device protocol."
     },
     {
       "id": "mobile-web-app-shell",
@@ -260,7 +273,12 @@
     {
       "id": "device-mesh",
       "status": "partial",
-      "evidence": "Generic in-memory device registry/topology API and UI exist (uncommitted). Not yet persistent; not automatically integrated with ADB discovery, device connection manager, or per-device capability/resource state."
+      "evidence": "Persistent generic device registry stores adapter-reported OS version, battery, health, tools, capabilities, trust and runtime status. No authenticated peer transport or native companion exists."
+    },
+    {
+      "id": "gemini-chat",
+      "status": "implemented",
+      "evidence": "Gemini now uses the shared model registry/adapter route with optional Search grounding; live provider requests still require the owner?s key and explicit cloud consent."
     },
     {
       "id": "context-handoff",
@@ -272,16 +290,24 @@
     "Refresh the Spark 50 browser page after the server restart, sign in locally if asked, and confirm Resource Manager network rates plus the Device scan/select/check flow. The USB tunnel and laptop server are currently live.",
     "Samsung Galaxy A03 Core ADB inspection: model SM-A032F, Android 11, USB connected, 1.8GB RAM, 7.9GB storage, 81% battery charging via USB. Camera, mic, Bluetooth, Wi-Fi, GPS, sensors all confirmed. Device mesh entry registered with full capability profile. API-level verification requires server restart.",
     "If reusing preview.4, keep its test-only data isolated; preview.6 has a fresh empty data folder and no older release was changed.",
-    "Check the first-run PIN behavior by manually starting preview.14; no first-run credentials were created during isolated checks.",
+    "Check the configured PIN behavior by manually starting preview.22; no first-run credentials were created during isolated checks.",
     "Optionally install the PWA and check its offline notice on the Spark 50.",
     "Use the browser photo helper on the physical camera and confirm preview, still save, and stop cleanup.",
     "Test on a second compatible host; Node.js 24+ is required.",
-    "Create a user-owned encrypted backup and exercise restore into a new directory with a privately chosen passphrase; live state remains plaintext at rest and safe USB removal recovery/hot-switching are not implemented."
+    "Create a user-owned encrypted backup and exercise restore into a new directory with a privately chosen passphrase; live state remains plaintext at rest and safe USB removal recovery/hot-switching are not implemented.",
+    "Configure GEMINI_API_KEY privately on the server and check Gemini chat with and without Search grounding; confirm source links appear and local commands remain local.",
+    "After the next server restart, sign in with the configured Project Zero PIN and confirm that the salted verifier allows access; the PIN verifier is refreshed from configuration on every start.",
+    "For phone Qwen, start Ollama on Android with its API on port 11434, authorize USB debugging, then use Intelligence → Models → Connect phone Ollama over USB; save and test the suggested localhost endpoint. Disconnect when finished. Private-LAN HTTP is an optional fallback that must be explicitly trusted.",
+    "Refresh the Spark 50 and visually check grouped navigation, model setup, and all four themes on phone and laptop.",
+    "Install/authorize a native Android companion and approve camera, microphone, Bluetooth, files, notifications, and pairing only when those adapters are implemented."
   ],
   "knownConstraints": [
     "Working tree has extensive uncommitted modifications and new foundation modules; this checkpoint reflects source inspection plus the latest automated test run, not a committed release.",
     "The prior checkpoint saw three ADB transport entries; the current inspection saw one TECNO KN4 / Android 16 USB entry. The picker labels transports without storing or exposing endpoints.",
     "Live Windows resource check on 2026-11-11 found 0.76 GB free of 7.88 GB RAM; Ollama, llama-server, and llamafile were not on PATH. Local model inference is not validated and is resource blocked.",
-    "The project is not complete or production-ready."
+    "The project is not complete or production-ready.",
+    "Model streaming, embeddings, autonomous tool execution, Android companion, authenticated peer-to-peer device links, Bluetooth write controls, and general cross-device automation are not implemented.",
+    "A phone reaches the current IPA only through the laptop-hosted USB ADB reverse tunnel; laptop-off independent IPA operation is not available.",
+    "The Project Book DOCX has not been visually refreshed; the revised architecture is documented in docs/architecture/ARCHITECTURE.md and docs/architecture/PROJECT-ZERO-REVISION.md."
   ]
 }

@@ -27,7 +27,7 @@ function createCapabilityRegistry() {
       // Prefix match (strongest)
       if (cap.name.toLowerCase().startsWith(q) || cap.id.toLowerCase().startsWith(q)) score = 0;
       // Word-boundary prefix
-      else if (fields.some((f) => String(f).toLowerCase().split(/\\s+/).some((w) => w.startsWith(q)))) score = 1;
+      else if (fields.some((f) => String(f).toLowerCase().split(/\s+/).some((w) => w.startsWith(q)))) score = 1;
       // Substring
       else if (haystack.includes(q)) score = 2 + haystack.indexOf(q);
       // Fuzzy: all chars in order
@@ -43,15 +43,15 @@ function createCapabilityRegistry() {
 
   // Register built-in capabilities
   const builtins = [
-    { id: 'bluetooth', name: 'Bluetooth', category: 'hardware', description: 'Bluetooth state and devices', aliases: ['bt', 'wireless'], actions: ['inspect', 'toggle'] },
-    { id: 'fastest-bluetooth', name: 'Fastest Bluetooth', category: 'connectivity', description: 'Optimized Bluetooth reconnection', aliases: ['fast bt'], actions: ['toggle'] },
-    { id: 'media', name: 'Media', category: 'entertainment', description: 'Unified media search and playback', aliases: ['music', 'movie', 'video'], actions: ['search', 'play'] },
+    { id: 'bluetooth', name: 'Bluetooth', category: 'hardware', description: 'Bluetooth state and paired devices (read-only on this Windows adapter)', aliases: ['bl', 'bt', 'wireless'], actions: ['inspect', 'list'] },
+    { id: 'fastest-bluetooth', name: 'Fastest Bluetooth', category: 'connectivity', description: 'Bluetooth device prioritization settings', aliases: ['fast bt'], actions: ['prioritize'] },
+    { id: 'media', name: 'Media', category: 'entertainment', description: 'Available media search and playback integrations', aliases: ['me', 'music', 'movie', 'video'], actions: ['search'] },
     { id: 'apple-music', name: 'Apple Music', category: 'media', description: 'Apple Music service', aliases: ['apple', 'music'], actions: ['search'] },
     { id: 'moviebox', name: 'MovieBox', category: 'media', description: 'MovieBox service', aliases: ['movies'], actions: ['search'] },
     { id: 'devices', name: 'Devices', category: 'system', description: 'Device bridge and mesh', aliases: ['phone', 'laptop', 'adb'], actions: ['scan', 'connect'] },
-    { id: 'permissions', name: 'Permissions', category: 'security', description: 'Capability permission levels', aliases: ['access', 'security'], actions: ['view', 'set'] },
+    { id: 'permissions', name: 'Permissions', category: 'security', description: 'Capability permission levels', aliases: ['se', 'access', 'security'], actions: ['view', 'set'] },
     { id: 'processes', name: 'Processes', category: 'system', description: 'Process control', aliases: ['task', 'cpu'], actions: ['list', 'stop'] },
-    { id: 'models', name: 'Models', category: 'intelligence', description: 'AI models and agents', aliases: ['qwen', 'llm', 'ai'], actions: ['list', 'register', 'select'] },
+    { id: 'models', name: 'Models', category: 'intelligence', description: 'Ollama and API model configurations', aliases: ['qw', 'qwen', 'ollama', 'openai', 'gemini', 'llm', 'ai'], actions: ['list', 'register', 'select'] },
     { id: 'memory', name: 'Memory', category: 'intelligence', description: 'Personal memory', aliases: ['remember', 'recall'], actions: ['list', 'add', 'search'] },
     { id: 'knowledge-graph', name: 'Knowledge Graph', category: 'intelligence', description: 'Relationship graph', aliases: ['graph', 'links'], actions: ['list', 'add'] },
     { id: 'automation', name: 'Automation', category: 'system', description: 'Reminders and triggers', aliases: ['reminder', 'schedule'], actions: ['list', 'create'] },

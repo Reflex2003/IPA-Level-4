@@ -2,6 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let csrfToken = '';
 let conversationId = `browser-${crypto.randomUUID()}`;
+window.IPA_CONVERSATION_ID = conversationId;
 const navHistory = [];
 let isNavigatingBack = false;
 let cameraStream = null;
@@ -148,7 +149,6 @@ async function loadView(name) {
   if (name === 'access-permissions') await loadAccessPermissions();
   if (name === 'device-bridge') await loadDeviceBridge();
   if (name === 'compute') await loadCompute();
-  if (name === 'model-agent-manager') await loadModelAgentManager();
   if (name === 'models') await loadModels();
   if (name === 'plugins') await loadPlugins();
   if (name === 'security') { await loadCapabilities(); await loadDevicePermissions(); await loadSecurityGuardian(); try { const data = await api('/api/device-mesh'); const sel = $('#perm-device-id'); sel.replaceChildren(); data.devices.forEach((d) => { const o = make('option', '', d.name); o.value = d.id; sel.append(o); }); if (!data.devices.length) sel.append(make('option', '', 'No devices')); } catch { /* ignore */ } }
@@ -254,6 +254,7 @@ $('#chat-form').addEventListener('submit', async (event) => {
 $('#clear-chat').addEventListener('click', async () => {
   await api('/api/chat/clear', { method: 'POST', body: { conversationId } });
   conversationId = `browser-${crypto.randomUUID()}`;
+  window.IPA_CONVERSATION_ID = conversationId;
   $('#chat-messages').replaceChildren();
   $('#chat-audit').replaceChildren();
   $('#understanding').replaceChildren(make('span', 'status-dot status-dot--muted'), make('div', '', 'Waiting for a command'));
@@ -683,37 +684,6 @@ $('#compute-form').addEventListener('submit', async (event) => {
 });
 $('#refresh-compute').addEventListener('click', () => loadCompute().catch((error) => showNotice(error.message, 'error')));
 
-async function loadModelAgentManager() {
-  const models = await api('/api/model-agent-manager/models'); const mroot = $('#mam-models'); mroot.replaceChildren(); mroot.classList.toggle('empty-state', !models.models.length);
-  if (!models.models.length) mroot.textContent = 'No models registered.';
-  models.models.forEach((m) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', `${m.name} · ${m.mode}`), make('p', 'muted', `${m.device || '?'} · ${m.runtime} · ctx ${m.contextSize}`), make('p', 'tiny muted', `endpoint: ${m.endpoint || 'none'} · status: ${m.status}`)); mroot.append(card); });
-  const agents = await api('/api/model-agent-manager/agents'); const aroot = $('#mam-agents'); aroot.replaceChildren(); aroot.classList.toggle('empty-state', !agents.agents.length);
-  if (!agents.agents.length) aroot.textContent = 'No agents.';
-  agents.agents.forEach((a) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', `${a.name} · ${a.role}`), make('p', 'muted', `model: ${a.modelId || 'none'} · ${a.status}`)); aroot.append(card); });
-}
-$('#mam-model-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget);
-  const body = { id: form.get('id'), name: form.get('name'), mode: form.get('mode'), device: form.get('device'), endpoint: form.get('endpoint'), contextSize: Number(form.get('contextSize') || 4096), capabilities: [], runtime: 'remote', provider: 'remote' };
-  try { await api('/api/model-agent-manager/models', { method: 'POST', body }); event.currentTarget.reset(); await loadModelAgentManager(); showNotice('Model registered.'); }
-  catch (error) { showNotice(error.message, 'error'); }
-});
-$('#mam-agent-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget);
-  const body = { id: form.get('id'), name: form.get('name'), role: form.get('role'), modelId: form.get('modelId'), tools: [], permissions: [] };
-  try { await api('/api/model-agent-manager/agents', { method: 'POST', body }); event.currentTarget.reset(); await loadModelAgentManager(); showNotice('Agent registered.'); }
-  catch (error) { showNotice(error.message, 'error'); }
-});
-$('#mam-select-model').addEventListener('click', async () => {
-  try { const data = await api('/api/model-agent-manager/select-model', { method: 'POST', body: { taskType: 'general' } }); $('#mam-selection').textContent = data.model ? `Selected model: ${data.model.name} (${data.model.id})` : 'No available model.'; }
-  catch (error) { showNotice(error.message, 'error'); }
-});
-$('#mam-select-agent').addEventListener('click', async () => {
-  try { const data = await api('/api/model-agent-manager/select-agent', { method: 'POST', body: { taskType: 'general' } }); $('#mam-selection').textContent = data.agent ? `Selected agent: ${data.agent.name} (${data.agent.id})` : 'No agent.'; }
-  catch (error) { showNotice(error.message, 'error'); }
-});
-$('#refresh-mam-models').addEventListener('click', () => loadModelAgentManager().catch((error) => showNotice(error.message, 'error')));
-$('#refresh-mam-agents').addEventListener('click', () => loadModelAgentManager().catch((error) => showNotice(error.message, 'error')));
-
 async function registerCompanionDevice() {
   const existing = localStorage.getItem('ipa-companion-id');
   const id = existing || `companion-${navigator.userAgent.slice(0, 24).replace(/[^a-z0-9]/gi, '').toLowerCase() || 'browser'}-${Math.random().toString(36).slice(2, 6)}`;
@@ -771,10 +741,8 @@ $('#media-discover').addEventListener('click', async () => {
 });
 
 async function loadModels() {
-  const data = await api('/api/models'); $('#model-probe').textContent = data.localEndpoint.message;
-  const root = $('#model-list'); root.replaceChildren();
-  if (!data.models.length) root.append(make('p', 'empty-state', 'No models configured. Generative responses need a manually installed local model or an approved provider.'));
-  data.models.forEach((model) => { const card = make('article', 'record-card'); card.append(make('div', 'record-heading'), make('strong', '', model.name), make('p', 'muted', `${model.provider} · ${model.enabled ? 'enabled' : 'disabled'} · ${model.tasks.join(', ') || 'general'}`)); root.append(card); });
+  if (window.IPA_MODEL_MANAGER) { await window.IPA_MODEL_MANAGER.refresh(); return; }
+  $('#model-probe').textContent = 'The Model Manager did not load. Reload the Control Centre.';
 }
 
 async function loadPlugins() {
@@ -1163,11 +1131,13 @@ $$('.bottom-nav-item').forEach((button) => button.addEventListener('click', () =
 $$('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
 window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'dashboard'));
 function applyTheme(theme) {
-  document.body.classList.remove('theme-midnight', 'theme-deep-space', 'theme-arctic', 'theme-electric-blue', 'theme-cyan-aurora', 'theme-violet-pulse', 'theme-obsidian', 'theme-graphite', 'theme-titanium', 'theme-minimal-light', 'theme-amoled');
-  if (theme && theme !== 'midnight') document.body.classList.add(`theme-${theme}`);
-  localStorage.setItem('ipa-theme', theme || 'midnight');
+  const supported = new Set(['forest', 'arctic', 'graphite', 'amoled']);
+  theme = supported.has(theme) ? theme : 'forest';
+  document.body.classList.remove('theme-arctic', 'theme-graphite', 'theme-amoled');
+  if (theme !== 'forest') document.body.classList.add(`theme-${theme}`);
+  localStorage.setItem('ipa-theme', theme);
 }
-const savedTheme = localStorage.getItem('ipa-theme') || 'midnight';
+const savedTheme = localStorage.getItem('ipa-theme') || 'forest';
 applyTheme(savedTheme);
 
 // Device context detection

@@ -7,7 +7,6 @@ const { createMemoryStore } = require('../src/core/memory-store');
 const { createTaskService } = require('../src/core/task-service');
 const { createAutomationService } = require('../src/core/automation-service');
 const { createPermissionPolicy } = require('../src/core/permission-policy');
-const { createModelRouter } = require('../src/core/model-router');
 const { parseIntent, understandCommand } = require('../src/core/intent-parser');
 const { createKnowledgeBase } = require('../src/core/knowledge-base');
 const { listPlugins } = require('../src/core/plugin-registry');
@@ -96,15 +95,11 @@ test('intent parser explains safe local commands and refuses arbitrary machine a
   assert.equal(understandCommand('check status and then show my tasks').intent, 'sequence');
 });
 
-test('permissions default to least privilege and model routing never escalates private data', () => {
+test('permissions default to least privilege and deny sensitive operations', () => {
   const policy = createPermissionPolicy();
   assert.equal(policy.allows('status.read'), true);
   assert.equal(policy.allows('camera.preview'), false);
   assert.throws(() => policy.assert('windows.control'), { statusCode: 403 });
-  const router = createModelRouter({ localModels: [{ id: 'small-local', name: 'Small', enabled: true, tasks: ['low'] }], cloudModels: [{ id: 'cloud', name: 'Cloud', enabled: true }] });
-  assert.equal(router.route({ privacy: 'private', complexity: 'low' }).model, 'small-local');
-  assert.equal(router.route({ privacy: 'private', complexity: 'high' }).model, null);
-  assert.equal(router.route({ privacy: 'shareable', complexity: 'high' }).model, null);
 });
 
 test('knowledge responses carry local trust/source labels and unknowns stay unknown', () => {

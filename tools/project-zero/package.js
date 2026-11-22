@@ -11,7 +11,7 @@ const PORTABLE_PACKAGE = {
   private: true,
   description: 'IPA Level 4 portable local Control Centre preview',
   engines: { node: '>=24' },
-  scripts: { start: 'node src/server.js', 'android:link': 'node tools/android-link.js link', 'android:unlink': 'node tools/android-link.js unlink', 'state:backup': 'node tools/state-backup.js' },
+  scripts: { start: 'node src/server.js', 'android:link': 'node tools/android-link.js link', 'android:unlink': 'node tools/android-link.js unlink', 'android:ollama:link': 'node tools/android-link.js ollama-link', 'android:ollama:unlink': 'node tools/android-link.js ollama-unlink', 'state:backup': 'node tools/state-backup.js' },
 };
 
 async function copyTree(source, destination, root = source) {
@@ -83,6 +83,9 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
   const documentationFiles = [
     ['docs/IPA-Level-4-Project-Book.docx', 'docs/IPA-Level-4-Project-Book.docx'],
     ['docs/project-state.json', 'docs/project-state.json'],
+    ['docs/architecture/ARCHITECTURE.md', 'docs/ARCHITECTURE.md'],
+    ['docs/architecture/PROJECT-ZERO-REVISION.md', 'docs/PROJECT-ZERO-REVISION.md'],
+    ['docs/setup/MODELS.md', 'docs/MODELS.md'],
     ['docs/MILESTONES.md', 'docs/MILESTONES.md'],
     ['docs/project-zero/PROJECT-ZERO.md', 'docs/PROJECT-ZERO.md'],
     ['docs/operations/BACKUP-RECOVERY.md', 'docs/BACKUP-RECOVERY.md'],
@@ -102,7 +105,7 @@ async function buildRelease(targetRoot, { releaseName = defaultReleaseName } = {
     '# IPA Project Zero — preview 0.1.0',
     '',
     'This is a portable local Control Centre preview. The host must provide Node.js 24 or newer.',
-    'Run Start-IPA.cmd, then open the loopback URL shown in its terminal. The first-run PIN is printed once.',
+    'Run Start-IPA.cmd, then open the loopback URL shown in its terminal. Sign in with the configured Project Zero PIN; it is not printed.',
     '',
     'This release contains no copy of the laptop var/ folder, account PIN, private memories, tasks, API keys, or model weights. New runtime data is written to this release\\data folder on the USB.',
     'The included state-backup tool creates passphrase-encrypted backups and restores only into a new directory. Ordinary live memory, tasks and reminders remain plaintext at rest; do not store sensitive personal data on the USB.',

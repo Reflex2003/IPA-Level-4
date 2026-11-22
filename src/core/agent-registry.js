@@ -11,13 +11,16 @@ function createAgentRegistry({ filePath, now = () => new Date() } = {}) {
     replaceJson(filePath, { agents: [...agents.values()], tasks: [...tasks] }).catch(() => {});
   }
 
-  function register({ id, name, role, capabilities = [], enabled = true }, { persist: doPersist = true } = {}) {
+  function register({ id, name, role, modelId, capabilities = [], tools = [], permissions = [], enabled = true }, { persist: doPersist = true } = {}) {
     const existing = agents.get(id);
     const agent = {
       id,
       name: name || existing?.name || id,
       role: role || existing?.role || 'agent',
+      modelId: modelId === undefined ? (existing?.modelId || null) : (typeof modelId === 'string' && modelId ? modelId : null),
       capabilities: Array.isArray(capabilities) ? [...capabilities] : (existing?.capabilities || []),
+      tools: Array.isArray(tools) ? [...new Set(tools.filter((tool) => typeof tool === 'string'))] : (existing?.tools || []),
+      permissions: Array.isArray(permissions) ? [...new Set(permissions.filter((permission) => typeof permission === 'string'))] : (existing?.permissions || []),
       enabled: typeof enabled === 'boolean' ? enabled : (existing?.enabled !== false),
       status: existing?.status || 'idle',
       createdAt: existing?.createdAt || now().toISOString(),
