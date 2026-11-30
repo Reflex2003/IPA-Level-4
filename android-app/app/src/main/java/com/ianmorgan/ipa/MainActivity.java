@@ -108,6 +108,7 @@ public final class MainActivity extends Activity {
     private boolean continuousListening = false;
     private boolean continuousProcessing = false;
     private Button continuousButton;
+    private ArrayList<String> transcriptLines = new ArrayList<>();
     private Button askSendButton;
     private CheckBox cloudConsent;
     private TextView modelStatus;
@@ -127,7 +128,7 @@ public final class MainActivity extends Activity {
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
-        ViewCompat.requestApplyInsets(root); showPage("Home");
+        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home");
     }
 
     private View navigation() {
@@ -200,7 +201,7 @@ public final class MainActivity extends Activity {
             WebSettings settings = workspaceView.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true); settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); settings.setSupportZoom(false);
             workspaceView.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) { android.net.Uri uri = request.getUrl(); if ("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())) return false; if ("https".equals(uri.getScheme())) { try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { } return true; } return true; }
-                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) view.loadDataWithBaseURL("http://127.0.0.1:3114", "<meta name='viewport' content='width=device-width'><body style='font:16px sans-serif;padding:24px;background:#10251e;color:#eef'>Laptop IPA is not connected.<br><br>Start IPA on the laptop, connect USB debugging, and run the Android link helper. Then tap Workspace again.</body>", "text/html", "UTF-8", null); }
+                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) view.loadDataWithBaseURL("http://127.0.0.1:3114", "<meta name='viewport' content='width=device-width'><body style='font:16px sans-serif;padding:24px;background:#10251e;color:#eef'>The laptop is not connected.<br><br>Your memory and tasks on this phone still work — see Home.<br><br>To use the laptop workspace, start IPA on the laptop, connect USB debugging, and run the Android link helper. Then tap Workspace again.</body>", "text/html", "UTF-8", null); }
             });
             workspaceView.setWebChromeClient(new WebChromeClient() {
                 @Override public void onPermissionRequest(PermissionRequest request) { runOnUiThread(() -> grantWebPermissionIfAllowed(request)); }
@@ -240,11 +241,15 @@ public final class MainActivity extends Activity {
     }
 
     private void showHome() {
-        title("IPA", "Your private assistant node");
+        title("IPA", "Your private assistant on this phone");
         TextView state = body("THIS DEVICE · ANDROID NODE", MINT); state.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(state);
         card("Node status", deviceSummary());
-        card("Local-first", "Memory and tasks stay on this phone. IPA can run without the laptop. A local Ollama model is optional.");
-        TextView counts = body(store.list("memory").size() + " saved memories   ·   " + store.list("task").size() + " tasks", MUTED); content.addView(counts);
+        card("Local-first", "Memory and tasks stay on this phone. IPA works without the laptop. A local model is optional.");
+        int memoryCount = store.list("memory").size(); int taskCount = store.list("task").size();
+        TextView counts = body(memoryCount + " saved memories   ·   " + taskCount + " tasks", MUTED); content.addView(counts);
+        card("My workspace on this phone", memoryCount + " saved memories · " + taskCount + " tasks. Your notes and tasks live on this phone and work without the laptop.");
+        LinearLayout workspaceActions = new LinearLayout(this); workspaceActions.setGravity(Gravity.CENTER); Button openMemory = button("Open Memory"); openMemory.setOnClickListener(v -> showPage("Memory")); Button openTasks = button("Open Tasks"); openTasks.setOnClickListener(v -> showPage("Tasks"));
+        LinearLayout.LayoutParams memoryAction = new LinearLayout.LayoutParams(0, -2, 1); memoryAction.setMargins(0, 0, dp(6), dp(10)); workspaceActions.addView(openMemory, memoryAction); LinearLayout.LayoutParams tasksAction = new LinearLayout.LayoutParams(0, -2, 1); tasksAction.setMargins(dp(6), 0, 0, dp(10)); workspaceActions.addView(openTasks, tasksAction); content.addView(workspaceActions, match());
         LinearLayout quickActions = new LinearLayout(this); quickActions.setGravity(Gravity.CENTER); Button ask = button("Ask IPA"); ask.setOnClickListener(v -> showPage("Ask")); Button camera = button("Camera"); camera.setOnClickListener(v -> chooseCamera());
         LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(0, -2, 1); action.setMargins(0, 0, dp(6), dp(10)); quickActions.addView(ask, action); LinearLayout.LayoutParams cameraAction = new LinearLayout.LayoutParams(0, -2, 1); cameraAction.setMargins(dp(6), 0, 0, dp(10)); quickActions.addView(camera, cameraAction); content.addView(quickActions, match());
         String savedPhoto = preferences.getString("lastPhoto", "");
@@ -255,18 +260,19 @@ public final class MainActivity extends Activity {
     }
 
     private void showAsk() {
-        title("Ask IPA", "Local commands work offline. Ollama is used only when it is reachable.");
+        title("Ask IPA", "Local commands work offline. The local model answers only when it is running.");
         avatar("Idle");
         LinearLayout transcript = new LinearLayout(this); transcript.setOrientation(LinearLayout.VERTICAL); transcript.setTag("transcript"); content.addView(transcript, match());
+        for (String line : transcriptLines) { int split = line.indexOf('\n'); if (split >= 0) addChatView(transcript, line.substring(0, split), line.substring(split + 1)); }
         card("Try", "Help · status · remember: ... · find: ... · task: ...\nVoice opens Android speech recognition; offline dictation depends on the installed service.");
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         EditText input = new EditText(this); input.setSingleLine(false); input.setMinLines(1); input.setMaxLines(4); input.setHint("Message IPA"); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setImeOptions(EditorInfo.IME_ACTION_SEND); row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         Button mic = button("Voice"); mic.setOnClickListener(v -> startVoice()); row.addView(mic);
-        continuousButton = button("Continuous conversation: Off"); continuousButton.setOnClickListener(v -> toggleContinuousVoice()); row.addView(continuousButton);
         Button send = button("Send"); askSendButton = send; row.addView(send); content.addView(row, match());
+        continuousButton = button("Continuous"); continuousButton.setOnClickListener(v -> toggleContinuousVoice()); content.addView(continuousButton, match()); syncContinuousButton();
         cloudConsent = new CheckBox(this); cloudConsent.setText("Allow this message to use the selected cloud model"); cloudConsent.setTextColor(MUTED); cloudConsent.setVisibility(isCloudProvider(preferences.getString("provider", "ollama")) ? View.VISIBLE : View.GONE); content.addView(cloudConsent, match());
         TextView chatStatus = body("", MUTED); chatStatus.setTag("ask-chat-status"); content.addView(chatStatus, match());
-        send.setOnClickListener(v -> { String message = input.getText().toString().trim(); if (!message.isEmpty()) { boolean cloud = isCloudProvider(preferences.getString("provider", "ollama")); if (cloud && (cloudConsent == null || !cloudConsent.isChecked())) { if (continuousProcessing) stopContinuousVoice(); chatStatus.setText("Allow this message to use the cloud model, then tap Send again. Your message is still here."); addChat(transcript, "IPA", "I’m ready to send this to your selected cloud model. Please approve this message below and tap Send again."); return; } if (cloud && cloudConsent != null) cloudConsent.setChecked(false); input.setText(""); addChat(transcript, "You", message); store.add("history", "You asked", message); avatar("Thinking"); chatStatus.setText("IPA is connecting to your selected model…"); send.setEnabled(false); askIpa(message, (answer, failed) -> { send.setEnabled(true); chatStatus.setText(failed ? "Model did not answer. See the message above and check Settings → Models." : "Response ready."); addChat(transcript, "IPA", answer); store.add("history", "IPA replied", answer); avatar(failed ? "Warning" : "Success"); if (continuousProcessing) speakContinuousReply(answer, !cloud); }); } });
+        send.setOnClickListener(v -> { String message = input.getText().toString().trim(); if (!message.isEmpty()) { boolean cloud = isCloudProvider(preferences.getString("provider", "ollama")); if (cloud && (cloudConsent == null || !cloudConsent.isChecked())) { if (continuousProcessing) stopContinuousVoice(); chatStatus.setText("Allow this message to use the cloud model, then tap Send again. Your message is still here."); addChat(transcript, "IPA", "I’m ready to send this to your selected cloud model. Please approve this message below and tap Send again."); return; } if (cloud && cloudConsent != null) cloudConsent.setChecked(false); input.setText(""); addChat(transcript, "You", message); saveRecord("history", "You asked", message); avatar("Thinking"); chatStatus.setText("IPA is connecting to your selected model…"); send.setEnabled(false); askIpa(message, (answer, failed) -> { send.setEnabled(true); chatStatus.setText(failed ? "Model did not answer. See the message above and check Settings → Models." : "Response ready."); addChat(transcript, "IPA", answer); saveRecord("history", "IPA replied", answer); avatar(failed ? "Warning" : "Success"); if (continuousProcessing) speakContinuousReply(answer, !cloud); }); } });
         input.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_SEND) { send.performClick(); return true; } return false; });
     }
 
@@ -275,8 +281,9 @@ public final class MainActivity extends Activity {
         String endpoint = preferences.getString("endpoint", "http://127.0.0.1:11434");
         worker.execute(() -> {
             String answer; boolean failed = false;
+            String model = preferences.getString("model", "qwen3:4b");
             try {
-                String model = preferences.getString("model", "qwen3:4b"); String apiKey = decryptSecret(preferences.getString("providerKey", ""));
+                String apiKey = decryptSecret(preferences.getString("providerKey", ""));
                 if (model.isBlank()) throw new IllegalStateException("Choose or connect a model in Settings → Models first.");
                 if (isCloudProvider(provider) && apiKey.isBlank()) throw new IllegalStateException("Add the required API key in Settings → Models, then connect the model.");
                 if ("openai".equals(provider)) {
@@ -301,7 +308,7 @@ public final class MainActivity extends Activity {
                 }
             } catch (Exception error) {
                 String fallback = offlineAnswer(prompt);
-                if (fallback.startsWith("The local model is unavailable")) { answer = "I couldn't get a reply from " + provider + ". " + (error.getMessage() == null ? "Check the model connection in Settings." : error.getMessage()) + " Open Settings → Models, check the required fields, and tap Connect model."; failed = true; }
+                if (fallback.startsWith("The local model did not answer")) { answer = provider + " at " + endpoint + ", model " + model + " did not reply. Check the model is running and the address is correct, then go to Settings > Models and tap Test model connection."; failed = true; }
                 else answer = fallback;
             }
             final String finalAnswer = answer; final boolean didFail = failed; runOnUiThread(() -> result.accept(finalAnswer, didFail));
@@ -312,35 +319,40 @@ public final class MainActivity extends Activity {
 
     private String offlineAnswer(String prompt) {
         String text = prompt.trim(); String lower = text.toLowerCase(Locale.ROOT);
-        if (lower.equals("help") || lower.equals("ipa help")) return "I can answer with a local Ollama model when it is available. Offline commands: status, remember: your note, find: words, task: a task.";
+        if (lower.equals("help") || lower.equals("ipa help")) return "I can answer with the local model when it is running. Offline commands: status, remember: your note, find: words, task: a task.";
         if (lower.equals("status")) return deviceSummary();
-        if (lower.startsWith("remember:")) { String note = text.substring(text.indexOf(':') + 1).trim(); if (note.isEmpty()) return "Add the note after 'remember:'."; store.add("memory", note.length() > 48 ? note.substring(0, 48) : note, note); return "Saved on this phone. You can review or delete it in Memory."; }
-        if (lower.startsWith("find:")) { String query = text.substring(text.indexOf(':') + 1).trim().toLowerCase(Locale.ROOT); List<String> matches = new ArrayList<>(); for (String item : store.list("memory")) if (item.toLowerCase(Locale.ROOT).contains(query)) matches.add(item.split("\\|", 4)[1] + ": " + item.split("\\|", 4)[2]); return matches.isEmpty() ? "No matching saved memories." : String.join("\n", matches); }
-        if (lower.startsWith("task:")) { String task = text.substring(text.indexOf(':') + 1).trim(); if (task.isEmpty()) return "Add a task after 'task:'."; store.add("task", task, ""); return "Task saved on this phone."; }
-        return "The local model is unavailable or did not respond. IPA does not fall back to a cloud model. Try 'help' or check the Ollama endpoint in Settings.";
+        if (lower.startsWith("remember:")) { String note = text.substring(text.indexOf(':') + 1).trim(); if (note.isEmpty()) return "Add the note after 'remember:'."; try { store.add("memory", note.length() > 48 ? note.substring(0, 48) : note, note); } catch (Exception error) { return "The note could not be saved on this phone."; } return "Saved on this phone. You can review or delete it in Memory."; }
+        if (lower.startsWith("find:")) { String query = text.substring(text.indexOf(':') + 1).trim().toLowerCase(Locale.ROOT); if (query.isEmpty()) return "Add words after 'find:'."; List<String> matches = new ArrayList<>(); for (String item : store.list("memory")) { String[] parts = item.split("\\|", 4); String title = parts.length > 1 ? parts[1] : ""; String bodyText = parts.length > 2 ? parts[2] : ""; if (title.toLowerCase(Locale.ROOT).contains(query) || bodyText.toLowerCase(Locale.ROOT).contains(query)) matches.add(title + ": " + bodyText); } return matches.isEmpty() ? "No matching saved memories." : String.join("\n", matches); }
+        if (lower.startsWith("task:")) { String task = text.substring(text.indexOf(':') + 1).trim(); if (task.isEmpty()) return "Add a task after 'task:'."; try { store.add("task", task, ""); } catch (Exception error) { return "The task could not be saved on this phone."; } return "Task saved on this phone."; }
+        return "The local model did not answer. IPA does not use a cloud model unless you allow it for that message. Try 'help' or check the model address in Settings.";
+    }
+
+    private boolean saveRecord(String kind, String title, String body) {
+        try { store.add(kind, title, body); return true; }
+        catch (Exception error) { toast("This could not be saved on this phone."); return false; }
     }
 
     private void showMemory() {
-        title("Memory", "Stored privately in this IPA app on this phone.");
-        EditText note = field("A note to remember"); content.addView(note, match()); Button save = button("Save memory"); save.setOnClickListener(v -> { String value = note.getText().toString().trim(); if (!value.isEmpty()) { store.add("memory", value.length() > 48 ? value.substring(0, 48) : value, value); note.setText(""); showPage("Memory"); } }); content.addView(save, match());
+        title("Memory", "Saved only on this phone.");
+        EditText note = field("A note to remember"); content.addView(note, match()); Button save = button("Save memory"); save.setOnClickListener(v -> { String value = note.getText().toString().trim(); if (!value.isEmpty() && saveRecord("memory", value.length() > 48 ? value.substring(0, 48) : value, value)) { note.setText(""); showPage("Memory"); } }); content.addView(save, match());
         for (String record : store.list("memory")) { String[] parts = record.split("\\|", 4); card(parts.length > 1 ? parts[1] : "Memory", parts.length > 2 ? parts[2] : ""); long id = Long.parseLong(parts[0]); Button remove = button("Delete memory"); remove.setOnClickListener(v -> { store.remove(id); showPage("Memory"); }); content.addView(remove, match()); }
     }
 
     private void showTasks() {
-        title("Tasks", "Simple offline tasks stored on this phone.");
-        EditText task = field("Add a task"); content.addView(task, match()); Button add = button("Add task"); add.setOnClickListener(v -> { String value = task.getText().toString().trim(); if (!value.isEmpty()) { store.add("task", value, ""); showPage("Tasks"); } }); content.addView(add, match());
+        title("Tasks", "Tasks saved only on this phone.");
+        EditText task = field("Add a task"); content.addView(task, match()); Button add = button("Add task"); add.setOnClickListener(v -> { String value = task.getText().toString().trim(); if (!value.isEmpty() && saveRecord("task", value, "")) showPage("Tasks"); }); content.addView(add, match());
         for (String record : store.list("task")) { String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); String label = parts.length > 1 ? parts[1] : "Task"; boolean done = parts.length > 3 && "1".equals(parts[3]); card(done ? "Done" : "To do", label); if (!done) { Button complete = button("Mark complete"); complete.setOnClickListener(v -> { store.complete(id); showPage("Tasks"); }); content.addView(complete, match()); } }
     }
 
     private void showDevices() {
-        title("Devices", "Phone status and available hardware.");
+        title("Devices", "This phone and what it can do.");
         card("This phone", deviceSummary());
         card("Phone role", "Mobile · Camera · Sensor · Compute when available");
         Button health = button("Check phone hardware"); health.setOnClickListener(v -> showPage("Test")); content.addView(health, match());
     }
 
     private void showHistory() {
-        title("Recent actions", "A private history stored on this phone.");
+        title("Recent actions", "Your past questions and answers, saved only on this phone.");
         List<String> history = store.list("history");
         if (history.isEmpty()) card("Nothing yet", "Your questions and IPA replies will appear here.");
         for (String record : history) {
@@ -348,11 +360,11 @@ public final class MainActivity extends Activity {
             card(label, detail);
             if ("You asked".equals(label)) { Button repeat = button("Repeat this question"); repeat.setOnClickListener(v -> { String prompt = detail; showPage("Ask"); EditText input = findInput(); if (input != null) input.setText(prompt); }); content.addView(repeat, match()); }
         }
-        Button clear = button("Clear history"); clear.setOnClickListener(v -> { for (String record : store.list("history")) store.remove(Long.parseLong(record.split("\\|", 2)[0])); showPage("History"); }); content.addView(clear, match());
+        Button clear = button("Clear history"); clear.setOnClickListener(v -> { store.clearKind("history"); showPage("History"); }); content.addView(clear, match());
     }
 
     private void showHardwareTests() {
-        title("Device tests", "Tests run only after you choose them. Android may ask for permission.");
+        title("Device tests", "Tests run only when you tap them. Android may ask for permission first.");
         String cameraSummary = "Camera information is not available.";
         try {
             CameraManager manager = getSystemService(CameraManager.class); List<String> cameras = new ArrayList<>();
@@ -376,19 +388,27 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        title("Settings", "Model and device settings for this phone node.");
+        title("Settings", "Model and phone settings.");
         TextView themeLabel = body("Appearance", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
         Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
-        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
+        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API", "OpenRouter API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini", "openrouter"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
         AutoCompleteTextView endpoint = new AutoCompleteTextView(this); endpoint.setSingleLine(true); endpoint.setHint("Model address · leave blank for default"); endpoint.setText(preferences.getString("endpoint", "http://127.0.0.1:11434")); content.addView(endpoint, match());
         AutoCompleteTextView model = new AutoCompleteTextView(this); model.setSingleLine(true); model.setThreshold(0); model.setHint("Choose or type a model name"); model.setText(preferences.getString("model", "qwen3:4b")); content.addView(model, match());
         EditText apiKey = field("API key · kept encrypted on this phone"); apiKey.setInputType(129); content.addView(apiKey, match());
-        provider.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { cloudConsentVisible(providerKeys[position]); if (position == 0 && endpoint.getText().toString().isBlank()) endpoint.setText("http://127.0.0.1:11434"); else if (position == 1 && endpoint.getText().toString().equals("http://127.0.0.1:11434")) endpoint.setText(""); else if (position == 2 && endpoint.getText().toString().equals("http://127.0.0.1:11434")) endpoint.setText(""); } });
-        Button discover = button("Find available models"); discover.setOnClickListener(v -> discoverModels(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), apiKey.getText().toString().trim(), model)); content.addView(discover, match());
-        Button test = button("Test model connection"); test.setOnClickListener(v -> testConfiguredModel(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), model.getText().toString().trim(), apiKey.getText().toString().trim())); content.addView(test, match());
-        Button save = button("Save model settings"); save.setOnClickListener(v -> { String p = providerKeys[provider.getSelectedItemPosition()]; String value = endpoint.getText().toString().trim(); if ("ollama".equals(p) && !(value.startsWith("http://127.0.0.1:") || value.startsWith("http://localhost:") || value.startsWith("https://"))) { toast("For Ollama use phone localhost, USB link, or a secure HTTPS address."); return; } try { SharedPreferences.Editor edit = preferences.edit().putString("provider", p).putString("endpoint", value.isBlank() && "ollama".equals(p) ? "http://127.0.0.1:11434" : value).putString("model", model.getText().toString().trim()); if (!apiKey.getText().toString().isBlank()) edit.putString("providerKey", encryptSecret(apiKey.getText().toString().trim())); edit.apply(); toast("Model settings saved securely on this phone."); showPage("Settings"); } catch (Exception error) { toast("The API key could not be encrypted, so settings were not saved."); } }); content.addView(save, match());
+        provider.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { cloudConsentVisible(providerKeys[position]); if (position == 0 && endpoint.getText().toString().isBlank()) endpoint.setText("http://127.0.0.1:11434"); else if (position != 0 && endpoint.getText().toString().equals("http://127.0.0.1:11434")) endpoint.setText(""); } });
+        Button discover = button("Find available models"); discover.setOnClickListener(v -> { String key = selectedProviderKey(provider, providerKeys); if (key != null) discoverModels(key, endpoint.getText().toString().trim(), apiKey.getText().toString().trim(), model); }); content.addView(discover, match());
+        // Coming next: on-device model gallery (for example AI Edge Gallery). No verified API for it yet, so there is no button for it here.
+        Button findLocal = button("Find models on this phone"); findLocal.setOnClickListener(v -> discoverOllamaModels(endpoint.getText().toString().trim(), model)); content.addView(findLocal, match());
+        Button test = button("Test model connection"); test.setOnClickListener(v -> { String key = selectedProviderKey(provider, providerKeys); if (key != null) testConfiguredModel(key, endpoint.getText().toString().trim(), model.getText().toString().trim(), apiKey.getText().toString().trim()); }); content.addView(test, match());
+        Button save = button("Save model settings"); save.setOnClickListener(v -> { String p = selectedProviderKey(provider, providerKeys); if (p == null) return; String value = endpoint.getText().toString().trim(); if ("ollama".equals(p) && !(value.startsWith("http://127.0.0.1:") || value.startsWith("http://localhost:") || value.startsWith("https://"))) { toast("For Ollama use phone localhost, USB link, or a secure HTTPS address."); return; } try { SharedPreferences.Editor edit = preferences.edit().putString("provider", p).putString("endpoint", value.isBlank() && "ollama".equals(p) ? "http://127.0.0.1:11434" : value).putString("model", model.getText().toString().trim()); if (!apiKey.getText().toString().isBlank()) edit.putString("providerKey", encryptSecret(apiKey.getText().toString().trim())); edit.apply(); toast("Model settings saved securely on this phone."); showPage("Settings"); } catch (Exception error) { toast("The API key could not be encrypted, so settings were not saved."); } }); content.addView(save, match());
         card("Privacy", "API keys are encrypted with Android Keystore. Cloud messages are sent only after you allow each message. Local Ollama stays on the configured device address.");
-        card("Phone node", "This APK is a native independent app with local memory and tasks. Trusted multi-device pairing and encrypted IPA-to-IPA synchronization are not included yet.");
+        card("This phone", "This app works on its own, with memory and tasks on this phone. Linking to other devices is not added yet.");
+    }
+
+    private String selectedProviderKey(Spinner provider, String[] providerKeys) {
+        int position = provider.getSelectedItemPosition();
+        if (position < 0 || position >= providerKeys.length) { toast("Choose a model provider first."); return null; }
+        return providerKeys[position];
     }
 
     private void cloudConsentVisible(String provider) { if (cloudConsent != null) { cloudConsent.setVisibility("ollama".equals(provider) ? View.GONE : View.VISIBLE); cloudConsent.setChecked(false); } }
@@ -400,9 +420,9 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 String key = providerKey(enteredKey); if (key.isBlank()) throw new IllegalStateException("Add the provider API key first.");
-                boolean gemini = "gemini".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
-                String address = gemini ? base + "/models" : base + "/models";
-                HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(15000); connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? key : "Bearer " + key);
+                boolean gemini = "gemini".equals(provider); boolean openrouter = "openrouter".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : openrouter ? "https://openrouter.ai/api/v1" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
+                if (openrouter && !base.endsWith("/api/v1")) base += "/api/v1";
+                HttpURLConnection connection = (HttpURLConnection) new URL(base + "/models").openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(15000); connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? key : "Bearer " + key);
                 JSONObject response = readResponse(connection); JSONArray entries = response.optJSONArray(gemini ? "models" : "data"); List<String> names = new ArrayList<>();
                 if (entries != null) for (int i = 0; i < entries.length(); i++) { JSONObject entry = entries.getJSONObject(i); String name = entry.optString("id", entry.optString("name", "")).replaceFirst("^models/", ""); if (!name.isBlank()) names.add(name); }
                 runOnUiThread(() -> { model.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, names)); model.showDropDown(); toast(names.size() + " models found. Choose one or type a name."); });
@@ -416,7 +436,8 @@ public final class MainActivity extends Activity {
             String result;
             try {
                 String key = providerKey(enteredKey); if (key.isBlank()) throw new IllegalStateException("Add an API key first.");
-                boolean gemini = "gemini".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
+                boolean gemini = "gemini".equals(provider); boolean openrouter = "openrouter".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : openrouter ? "https://openrouter.ai/api/v1" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
+                if (openrouter && !base.endsWith("/api/v1")) base += "/api/v1";
                 String address = base + "/models";
                 HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(15000); connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? key : "Bearer " + key);
                 int code = connection.getResponseCode(); if (code < 200 || code >= 300) throw new IllegalStateException("Provider returned " + code);
@@ -449,10 +470,12 @@ public final class MainActivity extends Activity {
         beginContinuousVoice();
     }
 
+    private void syncContinuousButton() { if (continuousButton != null) continuousButton.setText(continuousListening ? "Continuous: On · Stop" : "Continuous"); }
+
     private void beginContinuousVoice() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("No Android speech-recognition service is available."); return; }
         try {
-            continuousListening = true; if (continuousButton != null) continuousButton.setText("Continuous conversation: On · Stop");
+            continuousListening = true; syncContinuousButton();
             continuousRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
             continuousRecognizer.setRecognitionListener(new RecognitionListener() {
                 public void onReadyForSpeech(Bundle params) { avatar("Listening"); }
@@ -460,7 +483,7 @@ public final class MainActivity extends Activity {
                 public void onRmsChanged(float rmsdB) { }
                 public void onBufferReceived(byte[] buffer) { }
                 public void onEndOfSpeech() { avatar("Thinking"); }
-                public void onError(int error) { if (continuousListening) restartContinuousVoice(); }
+                public void onError(int error) { if (!continuousListening) return; if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { restartContinuousVoice(); return; } if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { stopContinuousVoice(); toast("Microphone permission is needed for continuous voice. Allow it in Android settings."); return; } stopContinuousVoice(); toast("Voice input stopped. Tap Continuous to try again."); }
                 public void onResults(Bundle results) { ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (matches != null && !matches.isEmpty()) { EditText input = findInput(); if (input != null) input.setText(matches.get(0)); if (continuousListening) { continuousProcessing = true; if (continuousRecognizer != null) { try { continuousRecognizer.destroy(); } catch (Exception ignored) { } continuousRecognizer = null; } new Handler(Looper.getMainLooper()).postDelayed(() -> { if (continuousListening && askSendButton != null) askSendButton.performClick(); }, 120); return; } } if (continuousListening) restartContinuousVoice(); }
                 public void onPartialResults(Bundle results) { ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (matches != null && !matches.isEmpty()) { EditText input = findInput(); if (input != null) input.setText(matches.get(0)); } }
                 public void onEvent(int eventType, Bundle params) { }
@@ -480,7 +503,7 @@ public final class MainActivity extends Activity {
     private void stopContinuousVoice() {
         continuousListening = false; continuousProcessing = false;
         if (continuousRecognizer != null) { try { continuousRecognizer.cancel(); continuousRecognizer.destroy(); } catch (Exception ignored) { } continuousRecognizer = null; }
-        if (textToSpeech != null) textToSpeech.stop(); if (continuousButton != null) continuousButton.setText("Continuous conversation: Off"); avatar("Idle");
+        if (textToSpeech != null) textToSpeech.stop(); syncContinuousButton(); avatar("Idle");
     }
 
     private void speakContinuousReply(String answer, boolean resume) {
@@ -589,8 +612,8 @@ public final class MainActivity extends Activity {
         SensorManager sm = getSystemService(SensorManager.class); int sensors = sm == null ? 0 : sm.getSensorList(Sensor.TYPE_ALL).size();
         Intent batteryIntent = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)); String power = "power state unknown";
         if (batteryIntent != null) { int status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1); power = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL ? "charging" : "on battery"; }
-        String conservation = level >= 0 && level <= 20 ? " · Battery saver suggestion: avoid long local model jobs" : "";
-        return android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · Android " + android.os.Build.VERSION.RELEASE + "\nBattery " + (level < 0 ? "unknown" : level + "%") + " · " + power + " · " + connection + conservation + "\n" + sensors + " sensors reported by Android · IPA node runs locally";
+        String conservation = level >= 0 && level <= 20 ? " · Battery is low: avoid long model jobs" : "";
+        return android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · Android " + android.os.Build.VERSION.RELEASE + "\nBattery " + (level < 0 ? "unknown" : level + "%") + " · " + power + " · " + connection + conservation + "\n" + sensors + " sensors found on this phone · IPA runs on this phone";
     }
 
     private String analyzePhoto(File photo) {
@@ -607,8 +630,13 @@ public final class MainActivity extends Activity {
     }
 
     private void addChat(LinearLayout transcript, String who, String value) {
+        transcriptLines.add(who + "\n" + value);
+        addChatView(transcript, who, value);
+    }
+    private void addChatView(LinearLayout transcript, String who, String value) {
         TextView line = body(who + "\n" + value, who.equals("IPA") ? MINT : TEXT); line.setPadding(dp(12), dp(10), dp(12), dp(10)); line.setBackground(background(SURFACE, 18)); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(8); transcript.addView(line, p);
         if (who.equals("IPA")) { avatar("Success"); Button speak = button("Speak answer"); speak.setOnClickListener(v -> { if (textToSpeech == null) toast("Speech output is not ready."); else textToSpeech.speak(value, TextToSpeech.QUEUE_FLUSH, null, "ipa-answer"); }); transcript.addView(speak, match()); }
+        if (pageScroll != null) pageScroll.post(() -> pageScroll.fullScroll(View.FOCUS_DOWN));
     }
     private void title(String value, String subtitle) {
         TextView heading = body(value, TEXT); heading.setTextSize(29); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(heading);
@@ -631,6 +659,7 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
+    @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
     @Override protected void onDestroy() { super.onDestroy(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }

@@ -37,6 +37,7 @@ final class LocalStore extends SQLiteOpenHelper {
     }
     boolean complete(long id) { ContentValues values = new ContentValues(); values.put("done", 1); return getWritableDatabase().update("records", values, "id=? AND kind='task'", new String[]{String.valueOf(id)}) > 0; }
     boolean remove(long id) { return getWritableDatabase().delete("records", "id=?", new String[]{String.valueOf(id)}) > 0; }
+    int clearKind(String kind) { return getWritableDatabase().delete("records", "kind=?", new String[]{kind}); }
 
     private SecretKey key() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
