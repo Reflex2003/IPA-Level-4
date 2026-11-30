@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createNetworkManager, localInterfaces, mapTailscaleStatus, tailscalePath } = require('../src/services/network-manager');
 
-test('network manager prefers an authenticated Tailscale path and reports peers without raw identifiers', async () => {
+test('network manager prefers the local path first when both local and Tailscale are available', async () => {
   const manager = createNetworkManager({
     interfacesProvider: () => ({ WiFi: [{ address: '192.168.1.8', family: 'IPv4', internal: false, cidr: '192.168.1.8/24' }] }),
     runTailscale: async (args) => {
@@ -11,8 +11,9 @@ test('network manager prefers an authenticated Tailscale path and reports peers 
     },
   });
   const status = await manager.snapshot();
-  assert.equal(status.activeTransport, 'TAILSCALE');
-  assert.equal(status.preferredTransport, 'TAILSCALE');
+  assert.equal(status.activeTransport, 'LOCAL');
+  assert.equal(status.preferredTransport, 'LOCAL');
+  assert.deepEqual(status.availableTransports, ['LOCAL', 'TAILSCALE']);
   assert.equal(status.tailscale.authenticated, true);
   assert.equal(status.tailscale.peers[0].name, 'ipa-phone');
   assert.equal(JSON.stringify(status).includes('must-not-return'), false);

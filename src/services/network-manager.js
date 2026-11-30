@@ -64,7 +64,7 @@ function createNetworkManager({ runTailscale, interfacesProvider = os.networkInt
     try { tailscale = mapTailscaleStatus(JSON.parse(await run(['status', '--json']))); }
     catch (error) { tailscale = { ...mapTailscaleStatus(null), installed: error.code !== 'ENOENT', backendState: error.code === 'ENOENT' ? 'not-installed' : 'unavailable', detail: error.code === 'ENOENT' ? 'Tailscale is not installed.' : 'Tailscale is installed but has no active authenticated network state.' }; }
     const tailscaleOnline = tailscale.authenticated && Boolean(tailscale.self?.online);
-    const activeTransport = tailscaleOnline ? 'TAILSCALE' : interfaces.length ? 'LOCAL' : tailscale.backendState === 'Starting' ? 'CONNECTING' : 'OFFLINE';
+    const activeTransport = interfaces.length ? 'LOCAL' : tailscaleOnline ? 'TAILSCALE' : tailscale.backendState === 'Starting' ? 'CONNECTING' : 'OFFLINE';
     const state = tailscaleOnline ? 'available' : interfaces.length ? (tailscale.installed && ['Starting', 'NeedsLogin'].includes(tailscale.backendState) ? 'degraded' : 'available') : tailscale.installed ? 'degraded' : 'unavailable';
     const availableTransports = [];
     if (interfaces.length) availableTransports.push('LOCAL');
@@ -74,7 +74,7 @@ function createNetworkManager({ runTailscale, interfacesProvider = os.networkInt
       generatedAt: now().toISOString(),
       state,
       activeTransport,
-      preferredTransport: tailscaleOnline ? 'TAILSCALE' : interfaces.length ? 'LOCAL' : 'OFFLINE',
+      preferredTransport: interfaces.length ? 'LOCAL' : tailscaleOnline ? 'TAILSCALE' : 'OFFLINE',
       availableTransports,
       local: { state: interfaces.length ? 'available' : 'unavailable', interfaces },
       tailscale,

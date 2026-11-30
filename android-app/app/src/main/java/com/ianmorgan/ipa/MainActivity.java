@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
     private static final int CAMERA_REQUEST = 42;
     private static final int CONTINUOUS_VOICE_PERMISSION = 43;
     private static final int BLUETOOTH_PERMISSION = 44;
+    private static final int PERMISSION_SCREEN_REQUEST = 46;
     private int BG = Color.rgb(15, 30, 25);
     private int SURFACE = Color.rgb(27, 47, 39);
     private int MINT = Color.rgb(161, 211, 174);
@@ -129,6 +130,27 @@ public final class MainActivity extends Activity {
     private TextView modelKeyLabel;
     private EditText modelApiKeyField;
     private WebView workspaceView;
+    private TextView networkStatus;
+    // Phase 3: IPA permission levels for this phone, mirroring the laptop
+    // src/core/device-permission-model.js. Default is view-only. A level is only
+    // raised by Ian's explicit tap, recorded with a timestamp; revoke() blocks
+    // everything instantly. Android permissions are a separate layer: both
+    // layers must say yes before an ability works.
+    private static final String[] IPA_LEVELS = {"view-only", "interactive", "apps", "files", "device-management", "maximum-authorized"};
+    private static final String[] IPA_LEVEL_TEXT = {
+        "See only — battery, network and model status.",
+        "See only, plus voice and camera status.",
+        "See only, plus which apps are running.",
+        "See only, plus files you pick.",
+        "See only, plus files you pick, plus connecting and managing your own devices.",
+        "Everything above, plus entertainment, news and notes you approve."};
+    private static final String[][] IPA_LEVEL_CAPS = {
+        {"status.read", "device.info.read", "device.capabilities.read"},
+        {"status.read", "device.info.read", "device.capabilities.read", "vision.status.read"},
+        {"status.read", "device.info.read", "device.capabilities.read", "vision.status.read", "game.status.read"},
+        {"status.read", "device.info.read", "device.capabilities.read", "system.inspect", "media.read"},
+        {"status.read", "device.info.read", "device.capabilities.read", "system.inspect", "media.read", "device.mesh.read", "device.mesh.write"},
+        {"status.read", "device.info.read", "device.capabilities.read", "system.inspect", "media.read", "device.mesh.read", "device.mesh.write", "entertainment.read", "news.read", "knowledge.graph.read", "knowledge.graph.write"}};
     private PermissionRequest pendingWebPermission;
 
     @Override protected void onCreate(Bundle saved) {
@@ -182,8 +204,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showMoreMenu() {
-        String[] groups = {"Devices & connectivity", "Phone hardware tests", "Activity history", "Settings & models"};
-        String[] destinations = {"Devices", "Test", "History", "Settings"};
+        String[] groups = {"Devices & connectivity", "Connect devices & network", "Device abilities & permissions", "Phone hardware tests", "Activity history", "Settings & models"};
+        String[] destinations = {"Devices", "Network", "Permissions", "Test", "History", "Settings"};
         new AlertDialog.Builder(this).setTitle("More IPA tools").setItems(groups, (dialog, which) -> showPage(destinations[which])).setNegativeButton("Close", null).show();
     }
 
@@ -199,6 +221,8 @@ public final class MainActivity extends Activity {
             case "Memory": showMemory(); break;
             case "Tasks": showTasks(); break;
             case "Devices": showDevices(); break;
+            case "Network": showNetwork(); break;
+            case "Permissions": showPermissions(); break;
             case "Test": showHardwareTests(); break;
             case "History": showHistory(); break;
             case "Models": showModelPicker(); break;
@@ -215,8 +239,8 @@ public final class MainActivity extends Activity {
             workspaceView = new WebView(this);
             WebSettings settings = workspaceView.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true); settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); settings.setSupportZoom(false);
             workspaceView.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) { android.net.Uri uri = request.getUrl(); if ("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())) return false; if ("https".equals(uri.getScheme())) { try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { } return true; } return true; }
-                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) view.loadDataWithBaseURL("http://127.0.0.1:3114", "<meta name='viewport' content='width=device-width'><body style='font:16px sans-serif;padding:24px;background:#10251e;color:#eef'>The laptop is not connected.<br><br>Your memory and tasks on this phone still work — see Home.<br><br>To use the laptop workspace, start IPA on the laptop, connect USB debugging, and run the Android link helper. Then tap Workspace again.</body>", "text/html", "UTF-8", null); }
+                @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) { android.net.Uri uri = request.getUrl(); if ("http".equals(uri.getScheme()) && isWorkspaceHost(uri.getHost())) return false; if ("https".equals(uri.getScheme())) { try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { } return true; } return true; }
+                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) view.loadDataWithBaseURL(workspaceBaseUrl(), "<meta name='viewport' content='width=device-width'><body style='font:16px sans-serif;padding:24px;background:#10251e;color:#eef'>The laptop workspace is not reachable.<br><br>Your memory and tasks on this phone still work — see Home.<br><br>To use the laptop workspace, start IPA on the laptop and link it in Network (USB link, home network or Tailscale). Then tap Workspace again.</body>", "text/html", "UTF-8", null); }
             });
             workspaceView.setWebChromeClient(new WebChromeClient() {
                 @Override public void onPermissionRequest(PermissionRequest request) { runOnUiThread(() -> grantWebPermissionIfAllowed(request)); }
@@ -225,12 +249,12 @@ public final class MainActivity extends Activity {
             workspaceView.setBackgroundColor(BG); root.addView(workspaceView, 0, new LinearLayout.LayoutParams(-1, 0, 1));
         }
         workspaceView.setVisibility(View.VISIBLE);
-        if (workspaceView.getUrl() == null) workspaceView.loadUrl("http://127.0.0.1:3114/"); else workspaceView.reload();
+        if (workspaceView.getUrl() == null || !workspaceView.getUrl().startsWith(workspaceBaseUrl())) workspaceView.loadUrl(workspaceBaseUrl() + "/"); else workspaceView.reload();
     }
 
     private void grantWebPermissionIfAllowed(PermissionRequest request) {
         android.net.Uri origin = request.getOrigin();
-        if (origin == null || !"http".equals(origin.getScheme()) || !"127.0.0.1".equals(origin.getHost()) || origin.getPort() != 3114) { request.deny(); return; }
+        if (origin == null || !"http".equals(origin.getScheme()) || !isWorkspaceHost(origin.getHost()) || origin.getPort() != workspacePort()) { request.deny(); return; }
         List<String> needed = new ArrayList<>();
         for (String resource : request.getResources()) {
             if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) needed.add(Manifest.permission.CAMERA);
@@ -363,7 +387,165 @@ public final class MainActivity extends Activity {
         title("Devices", "This phone and what it can do.");
         card("This phone", deviceSummary());
         card("Phone role", "Mobile · Camera · Sensor · Compute when available");
+        Button network = button("Connect devices & network"); network.setOnClickListener(v -> showPage("Network")); content.addView(network, match());
         Button health = button("Check phone hardware"); health.setOnClickListener(v -> showPage("Test")); content.addView(health, match());
+    }
+
+    // Phase 3: Connect devices & network. Three separate choices, each off until
+    // Ian turns it on. Nothing here switches on by itself, and turning one on
+    // never turns on another. Fallback order when IPA needs a model or a linked
+    // device: this phone first, then home network, then Tailscale, then offline.
+    private void showNetwork() {
+        title("Connect devices", "Nothing here turns on by itself. You choose each one.");
+        networkStatus = body(connectionStatusText(), TEXT); networkStatus.setPadding(dp(12), dp(10), dp(12), dp(10)); networkStatus.setBackground(background(SURFACE, 18)); content.addView(networkStatus, match());
+        card("How IPA connects", "IPA tries first: this phone, then your home network, then Tailscale, then offline. If one way fails, IPA tells you — it never jumps to the internet on its own.");
+        card("1 · Use laptop internet (Tailscale)", "Your phone uses your laptop's internet from anywhere, through Tailscale. The laptop must stay on and awake, and your phone's internet will be slower. IPA cannot switch Tailscale on by itself: install Tailscale on this phone, make the laptop an exit node, approve it, then pick the laptop in the Tailscale app.");
+        boolean exitOn = preferences.getBoolean("exitNodeOn", false);
+        Button exitToggle = button(exitOn ? "Laptop internet: On · Turn off" : "Laptop internet: Off · Turn on");
+        exitToggle.setOnClickListener(v -> { boolean next = !preferences.getBoolean("exitNodeOn", false); preferences.edit().putBoolean("exitNodeOn", next).apply(); auditPermission(next ? "laptop internet (Tailscale) turned on" : "laptop internet (Tailscale) turned off"); toast(next ? "Laptop internet is on in IPA. Also pick the laptop as exit node in the Tailscale app." : "Laptop internet is off. Your phone uses its own connection again."); showPage("Network"); });
+        content.addView(exitToggle, match());
+        card("2 · Link workspaces (phone and laptop)", "See the laptop workspace from this phone, and this phone's workspace from the laptop. This gives access to your own workspace only — it does not give IPA any new abilities. You can turn the link off any time.");
+        EditText laptopAddress = field("Laptop address · for example http://100.64.1.1:3114");
+        laptopAddress.setText(preferences.getString("laptopAddress", "")); content.addView(laptopAddress, match());
+        boolean linkOn = preferences.getBoolean("linkWorkspaceOn", false);
+        Button linkToggle = button(linkOn ? "Workspace link: On · Turn off" : "Save and turn on workspace link");
+        linkToggle.setOnClickListener(v -> {
+            if (linkOn) { preferences.edit().putBoolean("linkWorkspaceOn", false).apply(); auditPermission("workspace link turned off"); toast("Workspace link is off."); showPage("Network"); return; }
+            String address = laptopAddress.getText().toString().trim().replaceAll("/+$", "");
+            if (address.isBlank() || !isAllowedOllamaAddress(address) && !address.startsWith("http://127.0.0.1:") && !address.startsWith("http://localhost:")) { toast("Type the laptop address first. Use the laptop over USB, your home network, or Tailscale (100.x.x.x)."); return; }
+            preferences.edit().putString("laptopAddress", address).putBoolean("linkWorkspaceOn", true).apply(); auditPermission("workspace link turned on to " + address); toast("Workspace link saved. Tap Workspace to open the laptop workspace."); showPage("Network");
+        });
+        content.addView(linkToggle, match());
+        Button checkLink = button("Check the laptop link"); checkLink.setOnClickListener(v -> checkLaptopLink()); content.addView(checkLink, match());
+        card("3 · Device abilities", "What IPA may do on your devices. Android and IPA must both say yes. Nothing is allowed by installing the app, by linking, or by using the laptop internet.");
+        Button abilities = button("Open device abilities"); abilities.setOnClickListener(v -> showPage("Permissions")); content.addView(abilities, match());
+        card("Your level now", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevel() + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()]);
+    }
+
+    private String connectionStatusText() {
+        String transport = "Offline";
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null && cm.getActiveNetwork() != null) { NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork()); if (caps != null) transport = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi connected" : caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "Mobile data connected" : "Network connected"; }
+        String link = preferences.getBoolean("linkWorkspaceOn", false) ? "Laptop link: on (" + preferences.getString("laptopAddress", "") + ")" : "Laptop link: off";
+        String exit = preferences.getBoolean("exitNodeOn", false) ? "Laptop internet (Tailscale): on in IPA — also check the Tailscale app" : "Laptop internet (Tailscale): off";
+        return transport + "\n" + link + "\n" + exit;
+    }
+
+    private void checkLaptopLink() {
+        String address = preferences.getString("laptopAddress", "").trim();
+        if (address.isBlank() || !preferences.getBoolean("linkWorkspaceOn", false)) { toast("Save the laptop address and turn the link on first."); return; }
+        toast("Checking the laptop link…");
+        worker.execute(() -> {
+            String message;
+            try { HttpURLConnection connection = (HttpURLConnection) new URL(address.replaceAll("/+$", "") + "/").openConnection(); connection.setConnectTimeout(3000); connection.setReadTimeout(5000); int code = connection.getResponseCode(); connection.disconnect(); message = code >= 200 && code < 400 ? "The laptop answered. The link works." : "The laptop did not answer (code " + code + "). Check the laptop is on and the address is right."; }
+            catch (Exception error) { message = "Could not reach the laptop at that address. Check the laptop is on, the link address is right, and Tailscale or USB is connected."; }
+            String result = message; runOnUiThread(() -> toast(result));
+        });
+    }
+
+    // Workspace address: the linked laptop when the link is on, else the USB link.
+    private String workspaceBaseUrl() { if (preferences.getBoolean("linkWorkspaceOn", false)) { String saved = preferences.getString("laptopAddress", "").trim().replaceAll("/+$", ""); if (!saved.isBlank()) return saved; } return "http://127.0.0.1:3114"; }
+    private boolean isWorkspaceHost(String host) { if (host == null) return false; if ("127.0.0.1".equals(host) || "localhost".equals(host)) return true; String saved = preferences.getString("laptopAddress", ""); try { String savedHost = new URL(saved).getHost(); return host.equals(savedHost); } catch (Exception ignored) { return false; } }
+    private int workspacePort() { if (preferences.getBoolean("linkWorkspaceOn", false)) { try { int port = new URL(preferences.getString("laptopAddress", "")).getPort(); if (port > 0) return port; } catch (Exception ignored) { } } return 3114; }
+
+    // Phase 3: Device abilities & permissions — the two layers, side by side.
+    // Android layer: what the phone allows. IPA layer: what Ian allows per device.
+    // Both must say yes. Read-only status first; files and control need higher
+    // levels and are asked for separately. Location, contacts, messages and call
+    // history are never asked for.
+    private void showPermissions() {
+        title("Device abilities", "Two locks. Android and IPA must both say yes.");
+        card("Android — what this phone allows", "Android asks at the moment IPA needs it. If you say no, that ability stays off and the rest of IPA keeps working.");
+        permissionRow("Microphone", Manifest.permission.RECORD_AUDIO, "Voice input and continuous voice.", CONTINUOUS_VOICE_PERMISSION);
+        permissionRow("Camera", Manifest.permission.CAMERA, "Photos you take with IPA.", CAMERA_REQUEST);
+        permissionRow("Bluetooth", Manifest.permission.BLUETOOTH_CONNECT, "Seeing paired Bluetooth devices.", BLUETOOTH_PERMISSION);
+        card("Internet", "Always on — needed to reach a model. This is a normal Android permission with no pop-up.");
+        card("IPA never asks for", "Location · Contacts · Messages · Call history. None of these are needed, and none are requested.");
+        card("IPA level for this phone", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevel() + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()] + "\nDefault for every device is See only. Raising a level is your choice, per device, and it is written down below.");
+        for (int i = 0; i < IPA_LEVELS.length; i++) {
+            String level = IPA_LEVELS[i];
+            card("Level " + (i + 1) + " · " + level, IPA_LEVEL_TEXT[i]);
+            if (!level.equals(ipaLevel()) || ipaRevoked()) { Button allow = button("Allow " + level + " on this phone"); final String chosen = level; allow.setOnClickListener(v -> confirmIpaLevel(chosen, null)); content.addView(allow, match()); }
+            else { TextView inUse = body("In use now.", MINT); content.addView(inUse); }
+        }
+        card("What each level lets IPA do", abilityTable());
+        Button revoke = button(ipaRevoked() ? "Allow access again" : "Stop all access");
+        revoke.setOnClickListener(v -> {
+            if (ipaRevoked()) { preferences.edit().putBoolean("ipa_revoked", false).apply(); auditPermission("access restored after stop"); toast("Access is allowed again at level " + ipaLevel() + "."); }
+            else { preferences.edit().putBoolean("ipa_revoked", true).apply(); auditPermission("ALL access stopped (revoked)"); toast("All access stopped. IPA can do nothing on this phone now."); }
+            showPage("Permissions");
+        });
+        content.addView(revoke, match());
+        String audit = preferences.getString("perm_audit", "");
+        card("What you allowed — and when", audit.isEmpty() ? "Nothing yet. Every change you make here is written down with the time." : audit);
+    }
+
+    private void permissionRow(String name, String permission, String what, int requestCode) {
+        boolean granted = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        card(name, what + "\nAndroid: " + (granted ? "Allowed." : "Not allowed yet."));
+        if (!granted) { Button ask = button("Ask Android for " + name); ask.setOnClickListener(v -> requestPermissions(new String[]{permission}, PERMISSION_SCREEN_REQUEST)); content.addView(ask, match()); }
+        Button settings = button("Open Android settings for IPA"); settings.setOnClickListener(v -> { try { Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS); intent.setData(Uri.parse("package:" + getPackageName())); startActivity(intent); } catch (Exception error) { toast("Android settings could not be opened."); } }); content.addView(settings, match());
+    }
+
+    private String abilityTable() {
+        StringBuilder out = new StringBuilder();
+        out.append("See device status — needs See only — ").append(ipaAllows("status.read") ? "allowed now." : "not allowed.").append("\n");
+        out.append("Voice input — needs Android microphone + level Interactive — ").append(androidAndIpa(Manifest.permission.RECORD_AUDIO, "vision.status.read")).append("\n");
+        out.append("Take a photo — needs Android camera + level Interactive — ").append(androidAndIpa(Manifest.permission.CAMERA, "vision.status.read")).append("\n");
+        out.append("Paired Bluetooth devices — needs Android Bluetooth + level Apps — ").append(androidAndIpa(Manifest.permission.BLUETOOTH_CONNECT, "game.status.read")).append("\n");
+        out.append("Files you pick — needs level Files — not built yet; your choice is saved now and IPA will ask again when it is ready.").append("\n");
+        out.append("Control a device — needs level Device-management — not built yet; same as files, your choice is saved now.");
+        return out.toString();
+    }
+
+    private String androidAndIpa(String permission, String capability) {
+        boolean android = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        boolean ipa = ipaAllows(capability);
+        if (android && ipa) return "allowed now.";
+        if (!android && !ipa) return "needs Android permission and the IPA level.";
+        if (!android) return "needs Android permission.";
+        return "needs the IPA level.";
+    }
+
+    private int ipaLevelIndex() { String level = ipaLevel(); for (int i = 0; i < IPA_LEVELS.length; i++) if (IPA_LEVELS[i].equals(level)) return i; return 0; }
+    private String ipaLevel() { return preferences.getString("ipa_level", "view-only"); }
+    private boolean ipaRevoked() { return preferences.getBoolean("ipa_revoked", false); }
+    private boolean ipaAllows(String capability) {
+        if (ipaRevoked()) return false;
+        for (String allowed : IPA_LEVEL_CAPS[ipaLevelIndex()]) if (allowed.equals(capability)) return true;
+        return false;
+    }
+
+    private void setIpaLevel(String level) {
+        preferences.edit().putString("ipa_level", level).putBoolean("ipa_revoked", false).apply();
+        auditPermission("level set to " + level + " on this phone");
+    }
+
+    private void auditPermission(String event) {
+        String stamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date());
+        String log = preferences.getString("perm_audit", "");
+        String line = stamp + " · " + event;
+        String[] lines = (line + (log.isEmpty() ? "" : "\n" + log)).split("\n");
+        StringBuilder kept = new StringBuilder();
+        for (int i = 0; i < Math.min(lines.length, 10); i++) { if (i > 0) kept.append("\n"); kept.append(lines[i]); }
+        preferences.edit().putString("perm_audit", kept.toString()).apply();
+    }
+
+    private void confirmIpaLevel(String level, Runnable after) {
+        new AlertDialog.Builder(this)
+            .setTitle("Allow " + level + " on this phone?")
+            .setMessage(IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)] + "\n\nYou can stop all access any time in Connect devices → Device abilities.")
+            .setPositiveButton("Allow", (dialog, which) -> { setIpaLevel(level); toast("Level " + level + " allowed on this phone."); if (after != null) after.run(); else showPage("Permissions"); })
+            .setNegativeButton("Not now", null).show();
+    }
+
+    private void askIpaLevel(String level, String what, Runnable after) {
+        new AlertDialog.Builder(this)
+            .setTitle("IPA needs your OK")
+            .setMessage("To use " + what + ", allow level " + level + " on this phone. " + IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)])
+            .setPositiveButton("Allow " + level, (dialog, which) -> { setIpaLevel(level); if (after != null) after.run(); })
+            .setNegativeButton("Not now", (dialog, which) -> toast("That stays off. The rest of IPA keeps working."))
+            .show();
     }
 
     private void showHistory() {
@@ -418,7 +600,8 @@ public final class MainActivity extends Activity {
         Button test = button("Check this model works"); test.setOnClickListener(v -> { String key = selectedProviderKey(provider, providerKeys); if (key != null) testConfiguredModel(key, endpoint.getText().toString().trim(), model.getText().toString().trim(), apiKey.getText().toString().trim()); }); content.addView(test, match());
         Button save = button("Save this model"); save.setOnClickListener(v -> { String p = selectedProviderKey(provider, providerKeys); if (p == null) return; String value = endpoint.getText().toString().trim(); if ("ollama".equals(p) && !isAllowedOllamaAddress(value)) { toast("For Ollama use this phone, the laptop over USB, Tailscale or your home network, or a secure HTTPS address."); return; } try { SharedPreferences.Editor edit = preferences.edit().putString("provider", p).putString("endpoint", value.isBlank() && "ollama".equals(p) ? "http://127.0.0.1:11434" : value).putString("model", model.getText().toString().trim()); if (!apiKey.getText().toString().isBlank()) edit.putString("providerKey", encryptSecret(apiKey.getText().toString().trim())); edit.apply(); toast("Model settings saved securely on this phone."); showPage("Settings"); } catch (Exception error) { toast("The secret key could not be locked away, so settings were not saved."); } }); content.addView(save, match());
         card("Privacy", "Your secret keys are locked on this phone. Online models are used only when you allow a message. Models on this phone or the laptop stay on your devices.");
-        card("This phone", "This app works on its own, with memory and tasks on this phone. Linking to other devices is not added yet.");
+        Button network = button("Connect devices & network"); network.setOnClickListener(v -> showPage("Network")); content.addView(network, match());
+        card("This phone", "This app works on its own, with memory and tasks on this phone. To link the laptop or use its internet, open Connect devices & network.");
     }
 
     private String selectedProviderKey(Spinner provider, String[] providerKeys) {
@@ -573,12 +756,14 @@ public final class MainActivity extends Activity {
     private String decryptSecret(String value) throws Exception { if (value == null || value.isBlank()) return ""; byte[] bytes = Base64.decode(value, Base64.NO_WRAP); ByteBuffer buffer = ByteBuffer.wrap(bytes); byte[] iv = new byte[12]; buffer.get(iv); byte[] encrypted = new byte[buffer.remaining()]; buffer.get(encrypted); Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, iv)); return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8); }
 
     private void startVoice() {
+        if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "voice input", this::startVoice); return; }
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         try { startActivityForResult(intent, VOICE_REQUEST); } catch (Exception e) { toast("No speech recognition service is available on this phone."); }
     }
 
     private void toggleContinuousVoice() {
         if (continuousListening) { stopContinuousVoice(); return; }
+        if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "continuous voice", this::toggleContinuousVoice); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CONTINUOUS_VOICE_PERMISSION); return; }
         beginContinuousVoice();
     }
@@ -631,6 +816,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPairedBluetooth() {
+        if (!ipaAllows("game.status.read")) { askIpaLevel("apps", "Bluetooth devices", this::showPairedBluetooth); return; }
         if (android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, BLUETOOTH_PERMISSION); return; }
         try {
             BluetoothManager manager = getSystemService(BluetoothManager.class); BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
@@ -689,6 +875,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openCamera(boolean front) {
+        if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "the camera", () -> openCamera(front)); return; }
         try {
             File directory = new File(getFilesDir(), "camera"); if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("Could not create private photo folder.");
             File image = File.createTempFile("ipa-", ".jpg", directory); pendingPhotoFile = image; pendingPhoto = FileProvider.getUriForFile(this, getPackageName() + ".files", image);
@@ -777,7 +964,7 @@ public final class MainActivity extends Activity {
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
     @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
