@@ -8,7 +8,8 @@
         android:enabled="true"
         android:icon="@drawable/nav_ask"
         android:shortcutShortLabel="@string/talk_to_ipa_short"
-android:shortcutLongLabel="@string/talk_to_ipa_long">
+android:shortcutLongLabel="@string/talk_to_ipa_long"
+>
         <intent
             android:action="com.ianmorgan.ipa.TALK"
             android:targetPackage="com.ianmorgan.ipa"
