@@ -9,8 +9,13 @@ import android.widget.RemoteViews;
 
 import java.util.List;
 
-// Home-screen widget (item 25): "Talk to IPA" plus the first task of the
-// day, without opening the app. Tapping Talk opens Ask and starts
+// Home-screen widget (item 25 + item 57 lock-screen widget): "Talk to IPA"
+// plus the first task of the day, without opening the app. Tapping Talk
+// opens Ask and starts listening; tapping anywhere else opens IPA. Verified
+// 2026-12-01: the widget already shows the first task and Talk to IPA, so
+// nothing was changed here — it is lock-screen-friendly (same small layout,
+// no scrolling, no private detail beyond the first task) and whether Android
+// lets it sit on the lock screen depends on the phone, not on IPA. The widget
 // listening; tapping anywhere else opens IPA. The widget only reads the
 // tasks already saved on this phone — it never sends anything anywhere.
 public final class IpaWidgetProvider extends AppWidgetProvider {

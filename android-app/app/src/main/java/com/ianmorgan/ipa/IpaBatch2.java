@@ -117,7 +117,7 @@ final class IpaBatch2 {
     }
 
     private static boolean isCloudProvider(String provider) {
-        return "openai".equals(provider) || "gemini".equals(provider) || "openrouter".equals(provider);
+        return "openai".equals(provider) || "gemini".equals(provider) || "openrouter".equals(provider) || "deepseek".equals(provider);
     }
 
     // 14. Pinned memories: ids kept in SharedPreferences, newest pin first.
