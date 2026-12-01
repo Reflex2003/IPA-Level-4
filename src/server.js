@@ -49,6 +49,7 @@ const { createComputeOrchestrator } = require('./core/compute-orchestrator');
 const { createFastestBluetooth } = require('./core/fastest-bluetooth');
 const { createCapabilityRegistry } = require('./core/capability-registry');
 const { createMediaIndexService } = require('./services/media-index-service');
+const { readJson, replaceJson } = require('./core/json-store');
 const { createBluetoothService } = require('./services/bluetooth-service');
 const { createMediaSearchService } = require('./services/media-search-service');
 const { createAppleMusicAdapter } = require('./adapters/apple-music-adapter');
@@ -332,6 +333,24 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
       }
       if (request.method === 'GET' && pathname === '/api/memory/export') { sendJson(response, 200, await memoryStore.exportData()); return; }
       if (request.method === 'POST' && pathname === '/api/memory/import') { const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required before replacing local memory.' }); return; } const count = await memoryStore.importData({ version: body.version, entries: body.entries }); await auditLog.write('memory.import', 'Memory import completed.', { count }); sendJson(response, 200, { imported: count }); return; }
+
+      // Batch 2 (item 17): second-device sync. Each phone pushes its own
+      // memories + tasks here (laptop as the hub); the other phone pulls them.
+      // Only runs when Ian taps Sync on a phone. Nothing is deleted by a
+      // sync — the phones only add records they do not already have.
+      const deviceSyncFile = path.join(dataRoot, 'state', 'device-sync.json');
+      if (request.method === 'GET' && pathname === '/api/device-sync') { sendJson(response, 200, await readJson(deviceSyncFile, { devices: [] })); return; }
+      if (request.method === 'POST' && pathname === '/api/device-sync') {
+        const body = await readBody(request);
+        if (!body.device || !Array.isArray(body.memories) || !Array.isArray(body.tasks)) { sendJson(response, 400, { error: 'Send device, memories and tasks.' }); return; }
+        const state = await readJson(deviceSyncFile, { devices: [] });
+        const entry = { device: String(body.device).slice(0, 80), memories: body.memories.slice(0, 500), tasks: body.tasks.slice(0, 500), updatedAt: new Date().toISOString() };
+        const at = state.devices.findIndex((d) => d.device === entry.device);
+        if (at >= 0) state.devices[at] = entry; else state.devices.push(entry);
+        await replaceJson(deviceSyncFile, state);
+        await auditLog.write('device.sync', 'Second-device sync received.', { device: entry.device });
+        sendJson(response, 200, { devices: state.devices }); return;
+      }
       const memoryMatch = pathname.match(/^\/api\/memory\/([a-f0-9-]{36})$/i);
       if (memoryMatch && request.method === 'PUT') { const entry = await memoryStore.update(memoryMatch[1], await readBody(request)); if (!entry) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.update', 'Memory updated.', { id: entry.id, category: entry.category }); sendJson(response, 200, { entry }); return; }
       if (memoryMatch && request.method === 'DELETE') { const body = await readBody(request); if (body.confirm !== true) { sendJson(response, 400, { error: 'Explicit confirmation is required before forgetting a memory.' }); return; } const removed = await memoryStore.remove(memoryMatch[1]); if (!removed) { sendJson(response, 404, { error: 'Memory not found.' }); return; } await auditLog.write('memory.delete', 'Memory explicitly deleted.'); sendJson(response, 200, { deleted: true }); return; }
@@ -475,7 +494,12 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         const media = mediaIndex.search(q).slice(0, 10).map((m) => ({ type: 'media', id: m.id, title: m.title, subtitle: `${m.type} • ${m.deviceId} • ${Math.round(m.sizeBytes/1024/1024)}MB`, category: 'media', icon: m.type === 'video' ? '🎬' : '🎵', action: 'open', target: m.path, state: 'available' }));
         const bt = (async () => { try { const s = await bluetoothService.getState(); return (s.devices || []).filter((d) => fuzzy(d.name)).map((d) => ({ type: 'bluetooth', id: d.name, title: d.name, subtitle: `Bluetooth • ${d.status}`, category: 'bluetooth', icon: '🔵', action: 'navigate', target: 'access-permissions', state: d.status })); } catch { return []; } })();
         const btResults = await bt;
-        const all = [...caps, ...features, ...models, ...agents, ...devices, ...media, ...btResults];
+        // Batch 2 (item 10): search everything — memories, tasks and
+        // reminders join the capabilities/models/devices results.
+        const savedMemories = (await memoryStore.list({ query: q })).slice(0, 10).map((m) => ({ type: 'memory', id: m.id, title: m.key, subtitle: String(m.value || '').slice(0, 120), category: 'memory', icon: '🧠', action: 'navigate', target: 'memory', state: 'saved' }));
+        const savedTasks = (await taskService.list()).filter((t) => fuzzy(t.title) || fuzzy(t.description)).slice(0, 10).map((t) => ({ type: 'task', id: t.id, title: t.title, subtitle: `${t.status} · ${t.priority || 'normal'}`, category: 'tasks', icon: '✅', action: 'navigate', target: 'tasks', state: t.status }));
+        const savedReminders = (await automationService.list()).filter((r) => fuzzy(r.title)).slice(0, 10).map((r) => ({ type: 'reminder', id: r.id, title: r.title, subtitle: `Due ${r.dueAt} · ${r.status}`, category: 'reminders', icon: '⏰', action: 'navigate', target: 'automation', state: r.status }));
+        const all = [...caps, ...features, ...models, ...agents, ...devices, ...media, ...btResults, ...savedMemories, ...savedTasks, ...savedReminders];
         sendJson(response, 200, { query: q, results: all, total: all.length }); return; }
       if (request.method === 'GET' && pathname === '/api/capability-registry') { permissionPolicy.assert('security.guardian.read'); sendJson(response, 200, { capabilities: capabilityRegistry.list() }); return; }
       // Bluetooth
