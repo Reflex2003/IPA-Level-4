@@ -1823,7 +1823,7 @@ public final class MainActivity extends Activity {
     // Ian's face. The animated video (res/raw/ipa_face_avatar.mp4) plays on
     // Home/Ask when the face is chosen; the still picture is the fallback.
     // Tapping the avatar opens Ian's CV site in the browser.
-    private static final String CV_URL = "https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY";
+    private static final String CV_URL = "https://reflex2003.github.io/";
     private void openCvSite() { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(CV_URL))); preferences.edit().putBoolean("cvHintSeen", true).apply(); } catch (Exception error) { toast("The CV site could not be opened."); } }
     private void makeAvatarOpenCv(android.view.View portrait) { if (portrait == null) return; portrait.setClickable(true); portrait.setOnClickListener(v -> openCvSite()); portrait.setOnLongClickListener(v -> { avatarLongPressMenu(); return true; }); }
 
