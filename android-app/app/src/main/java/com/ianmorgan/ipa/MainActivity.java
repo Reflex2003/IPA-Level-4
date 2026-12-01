@@ -1106,7 +1106,7 @@ public final class MainActivity extends Activity {
     // on EVERY theme while the toggle is on. The flag keeps waving forever;
     // it never fades away. The overlay draws the theme colour itself when the
     // photo is off, so the flag stays visible on Forest/Arctic/Graphite/AMOLED.
-    private static final float FLAG_ALPHA = 0.25f; private static final float SHIELD_ALPHA = 0.92f;
+    private static final float FLAG_ALPHA = 0.25f; private static final float SHIELD_ALPHA = 0.25f; // same as FLAG_ALPHA: shield stays almost transparent, matching the flag
     private boolean flagOn() { return preferences.getBoolean("kenyaFlagOn", true); }
     private void updateBackgroundOverlay() {
         if (root == null) return;
