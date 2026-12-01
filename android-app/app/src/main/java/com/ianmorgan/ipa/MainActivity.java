@@ -207,20 +207,20 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); // Kenya touch on every theme (not only Nyumbani): a thin black-red-green
-        // strip at the very top of the screen. The bands are stacked
-        // top-to-bottom like the real Kenya flag (black on top, then
-        // white, red, white, green at the bottom), in the proportions
-        // of the image Ian sent: 33/7/20/7/33 — the white bands are
+        // strip at the very top of the screen. The bands run
+        // left-to-right, like the photo Ian sent (black on the left,
+        // then white, red, white, green on the right), in the
+        // proportions of that image: 33/7/20/7/33 — the white bands are
         // narrower than the coloured bands but clearly visible, and
         // the red band is narrower than the black and green bands.
         // The strip is 10dp tall overall so the thin white bands
         // still show as real lines; it stays thin on every theme.
-        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
         // Kenya flag strip: black / white / red / white / green,
-        // stacked top-to-bottom, white fimbriation clearly visible.
+        // left-to-right, white fimbriation clearly visible.
         int[] kenyaColours = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)};
         float[] kenyaWeights = {33f, 7f, 20f, 7f, 33f};
-        for (int i = 0; i < kenyaColours.length; i++) { View seg = new View(this); seg.setBackgroundColor(kenyaColours[i]); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(-1, 0, kenyaWeights[i])); }
+        for (int i = 0; i < kenyaColours.length; i++) { View seg = new View(this); seg.setBackgroundColor(kenyaColours[i]); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(0, -1, kenyaWeights[i])); }
         root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(10)));
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
@@ -2299,7 +2299,7 @@ public final class MainActivity extends Activity {
         // bottom edges, lightest in the middle so the savannah still shows.
         paint.setShader(new LinearGradient(0, 0, 0, h, new int[]{Color.argb(110, 20, 10, 5), Color.argb(40, 20, 10, 5), Color.argb(120, 20, 10, 5)}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, paint); paint.setShader(null);
-    } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.25f; int alpha = (int) (FLAG_ALPHA * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.30f, 0.05f, 0.30f, 0.05f, 0.30f}; float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } paint.setAlpha(255); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
+    } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.25f; int alpha = (int) (FLAG_ALPHA * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.33f, 0.07f, 0.20f, 0.07f, 0.33f}; // Same 33/7/20/7/33 proportions as the Kenya strip (Ian's photo). float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } paint.setAlpha(255); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     // Responsive fit: TECNO Spark 50 4G and Galaxy A03 Core are both ~360-480dp

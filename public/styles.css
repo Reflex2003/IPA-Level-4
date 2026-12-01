@@ -426,11 +426,11 @@ body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26
 /* 27. A small Kenya touch on every theme: a thin black-red-green strip at the
    very top of the screen, on all themes, not only Nyumbani. */
 /* Kenya strip: the real flag's fimbriation — thin white lines between the
-   black, red and green bands. Proportions match the real flag (30/5/30/5/30):
-   black 30%, white 5%, red 30%, white 5%, green 30%. The arrangement is
-   left-to-right black, red, green, exactly as it was — only the white
-   fimbriation was added. The waving flag above it has no shield. */
-.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 10px; z-index: 30; pointer-events: none; background: linear-gradient(180deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%); opacity: .85; }
+   black, red and green bands. Proportions match Ian's photo (33/7/20/7/33):
+   black 33%, white 7%, red 20%, white 7%, green 33%. The arrangement is
+   left-to-right black, white, red, white, green, exactly as in his photo.
+   The waving flag above it has no shield. */
+.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 10px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%); opacity: .85; }
 /* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
    and buttons look pressable instead of flat. */
 .metric-card, .panel, .record-card, .module-tile, .device-summary-card, .group-card { border-radius: 18px; box-shadow: 0 10px 26px #0003, inset 0 1px 0 #ffffff14; }
