@@ -73,7 +73,7 @@ test('kenya flag waves at the top on every theme and can be turned off', async (
   assert.match(styles, /body\.kenya-flag-off #kenya-flag/);
   // Shield removed (2026-12-01): the flag waves with stripes only.
   assert.ok(!html.includes('M150,30'), 'shield still present in kenya flag');
-  assert.ok(styles.includes('linear-gradient(90deg, #000 0 30%, #fff 30% 35%, #922529 35% 65%, #fff 65% 70%, #006341 70% 100%)'), 'strip white fimbriation is not 30/5/30/5/30');
+  assert.ok(styles.includes('linear-gradient(180deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%)'), 'strip bands are not black/white/red/white/green 33/7/20/7/33 top-to-bottom');
   assert.ok(styles.includes('nyumbani-savannah.jpg'), 'nyumbani background photo missing');
 });
 

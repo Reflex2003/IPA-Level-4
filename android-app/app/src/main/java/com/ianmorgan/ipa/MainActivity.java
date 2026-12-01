@@ -207,15 +207,21 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); // Kenya touch on every theme (not only Nyumbani): a thin black-red-green
-        // strip at the very top of the screen.
-        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
-        // Kenya flag strip: black / thin white / red / thin white / green,
-        // like the real flag's white fimbriation — the white bands are
-        // SMALL compared with the black, red and green bands.
+        // strip at the very top of the screen. The bands are stacked
+        // top-to-bottom like the real Kenya flag (black on top, then
+        // white, red, white, green at the bottom), in the proportions
+        // of the image Ian sent: 33/7/20/7/33 — the white bands are
+        // narrower than the coloured bands but clearly visible, and
+        // the red band is narrower than the black and green bands.
+        // The strip is 10dp tall overall so the thin white bands
+        // still show as real lines; it stays thin on every theme.
+        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.VERTICAL);
+        // Kenya flag strip: black / white / red / white / green,
+        // stacked top-to-bottom, white fimbriation clearly visible.
         int[] kenyaColours = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)};
-        float[] kenyaWeights = {6f, 1f, 6f, 1f, 6f};
-        for (int i = 0; i < kenyaColours.length; i++) { View seg = new View(this); seg.setBackgroundColor(kenyaColours[i]); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(0, dp(4), kenyaWeights[i])); }
-        root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(4)));
+        float[] kenyaWeights = {33f, 7f, 20f, 7f, 33f};
+        for (int i = 0; i < kenyaColours.length; i++) { View seg = new View(this); seg.setBackgroundColor(kenyaColours[i]); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(-1, 0, kenyaWeights[i])); }
+        root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(10)));
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
