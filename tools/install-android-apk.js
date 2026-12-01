@@ -27,9 +27,12 @@ try {
     const model = run(['-s', serial, 'shell', 'getprop', 'ro.product.model']).trim();
     if (model === targets[targetName]) matches.push({ serial, model });
   }
-  if (matches.length !== 1) {
-    console.error(matches.length ? `More than one ${targetName} phone is connected; deployment was cancelled.` : `No authorized ${targets[targetName]} phone is online; deployment was cancelled.`);
+  if (matches.length === 0) {
+    console.error(`No authorized ${targets[targetName]} phone is online; deployment was cancelled.`);
     process.exit(1);
+  }
+  if (matches.length > 1) {
+    console.warn(`More than one ${targetName} phone is connected (${matches.map((m) => m.serial).join(', ')}); using the first one (${matches[0].serial}). Disconnect the duplicate with: adb disconnect <serial>`);
   }
   const serial = matches[0].serial;
   const install = run(['-s', serial, 'install', '-r', apk]);
