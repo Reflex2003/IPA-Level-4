@@ -18,6 +18,7 @@ import android.graphics.Path;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.animation.ValueAnimator;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
@@ -112,7 +113,6 @@ public final class MainActivity extends Activity {
     private String currentTheme = "forest";
     private NyumbaniBackgroundView nyumbaniBackgroundView;
     private ValueAnimator nyumbaniWaveAnimator;
-    private ValueAnimator nyumbaniFadeAnimator;
     private Uri pendingPhoto;
     private File pendingPhotoFile;
     private TextToSpeech textToSpeech;
@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(navigation()); setContentView(root); if ("nyumbani".equals(currentTheme)) showNyumbaniBackground();
+        root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
         ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home"); handleVoiceShortcutIntent();
     }
@@ -705,6 +705,10 @@ public final class MainActivity extends Activity {
         Button voiceSettings = button("Voice settings"); voiceSettings.setOnClickListener(v -> showPage("Voice")); content.addView(voiceSettings, match());
         TextView themeLabel = body("Appearance", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
         Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass", "Nyumbani \u00b7 Safari"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled", "nyumbani").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled", "nyumbani"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
+        Button flagToggle = button(flagOn() ? "Kenya flag: On \u00b7 Turn off" : "Kenya flag: Off \u00b7 Turn on");
+        flagToggle.setOnClickListener(v -> { boolean next = !flagOn(); preferences.edit().putBoolean("kenyaFlagOn", next).apply(); updateBackgroundOverlay(); toast(next ? "Kenya flag is on. It waves at the top of the screen on every theme." : "Kenya flag is off."); showPage("Settings"); });
+        content.addView(flagToggle, match());
+        card("Kenya flag", "A waving Kenya flag, almost see-through, at the top quarter of the screen. It stays on every theme until you turn it off here.");
         Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API", "OpenRouter API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini", "openrouter"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
         AutoCompleteTextView endpoint = new AutoCompleteTextView(this); endpoint.setSingleLine(true); endpoint.setHint("Where the model lives · leave blank for the usual one"); endpoint.setText(preferences.getString("endpoint", "http://127.0.0.1:11434")); content.addView(endpoint, match());
         AutoCompleteTextView model = new AutoCompleteTextView(this); model.setSingleLine(true); model.setThreshold(0); model.setHint("Pick a model from the list below"); model.setText(preferences.getString("model", "qwen3:4b")); content.addView(model, match());
@@ -1096,13 +1100,63 @@ public final class MainActivity extends Activity {
     private Button button(String label) { Button b = new Button(this); b.setText(label); b.setTextColor(BG); b.setAllCaps(false); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setBackground(background(MINT, 14)); b.setPadding(dp(10), dp(7), dp(10), dp(7)); b.setMinWidth(0); b.setMinimumWidth(0); b.setSingleLine(false); b.setMaxLines(2); b.setEllipsize(android.text.TextUtils.TruncateAt.END); return b; }
     private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize(isNarrowScreen() ? 14 : 15); return v; }
     private GradientDrawable background(int color, int radius) { GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(218, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(190, Color.red(color), Color.green(color), Color.blue(color))}); d.setCornerRadius(dp(radius)); d.setStroke(dp(1), Color.argb(90, Color.red(MINT), Color.green(MINT), Color.blue(MINT))); return d; }
-    private void applyTheme(String theme) { currentTheme = theme; if ("arctic".equals(theme)) { BG = Color.rgb(222, 233, 242); SURFACE = Color.rgb(244, 248, 252); MINT = Color.rgb(20, 115, 94); TEXT = Color.rgb(23, 42, 55); MUTED = Color.rgb(75, 98, 112); } else if ("graphite".equals(theme)) { BG = Color.rgb(27, 29, 34); SURFACE = Color.rgb(43, 46, 53); MINT = Color.rgb(143, 209, 184); TEXT = Color.rgb(237, 242, 239); MUTED = Color.rgb(168, 180, 174); } else if ("amoled".equals(theme)) { BG = Color.BLACK; SURFACE = Color.rgb(12, 14, 14); MINT = Color.rgb(130, 220, 184); TEXT = Color.WHITE; MUTED = Color.rgb(175, 190, 182); } else if ("nyumbani".equals(theme)) { BG = Color.rgb(46, 26, 14); SURFACE = Color.rgb(92, 52, 26); MINT = Color.rgb(255, 183, 77); TEXT = Color.rgb(255, 244, 220); MUTED = Color.rgb(232, 196, 150); } else { BG = Color.rgb(15, 30, 25); SURFACE = Color.rgb(27, 47, 39); MINT = Color.rgb(161, 211, 174); TEXT = Color.rgb(237, 244, 237); MUTED = Color.rgb(177, 194, 181); } if (root != null) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); if ("nyumbani".equals(theme)) { root.setBackgroundColor(Color.TRANSPARENT); showNyumbaniBackground(); } else { hideNyumbaniBackground(); root.setBackgroundColor(BG); } } }
-    // Nyumbani: sunset savannah background with a waving Kenya flag that fades away.
-    // The flag waves (sine-wave motion) for a few seconds, then fades out to reveal
-    // the savannah scene underneath. No image resource is used; it is all drawn.
-    private void showNyumbaniBackground() { if (nyumbaniBackgroundView != null) { nyumbaniBackgroundView.restartFlag(); if (nyumbaniFadeAnimator != null) nyumbaniFadeAnimator.start(); if (nyumbaniWaveAnimator != null && !nyumbaniWaveAnimator.isRunning()) nyumbaniWaveAnimator.start(); return; } nyumbaniBackgroundView = new NyumbaniBackgroundView(this); android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).addView(nyumbaniBackgroundView, 0, new android.view.ViewGroup.LayoutParams(-1, -1)); nyumbaniWaveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2)); nyumbaniWaveAnimator.setDuration(1800); nyumbaniWaveAnimator.setRepeatCount(ValueAnimator.INFINITE); nyumbaniWaveAnimator.addUpdateListener(a -> { if (nyumbaniBackgroundView != null) nyumbaniBackgroundView.setWavePhase((Float) a.getAnimatedValue()); }); nyumbaniWaveAnimator.start(); nyumbaniFadeAnimator = ValueAnimator.ofFloat(1f, 0f); nyumbaniFadeAnimator.setStartDelay(2600); nyumbaniFadeAnimator.setDuration(2600); nyumbaniFadeAnimator.addUpdateListener(a -> { if (nyumbaniBackgroundView != null) nyumbaniBackgroundView.setFlagAlpha((Float) a.getAnimatedValue()); }); nyumbaniFadeAnimator.start(); }
-    private void hideNyumbaniBackground() { if (nyumbaniWaveAnimator != null) nyumbaniWaveAnimator.cancel(); if (nyumbaniFadeAnimator != null) nyumbaniFadeAnimator.cancel(); if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
-    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private float flagAlpha = 1f; private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); NyumbaniBackgroundView(Context context) { super(context); } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setFlagAlpha(float alpha) { flagAlpha = alpha; invalidate(); } void restartFlag() { flagAlpha = 1f; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; drawSavannah(canvas, w, h); if (flagAlpha > 0.01f) drawWavingFlag(canvas, w, h); } private void drawSavannah(Canvas canvas, float w, float h) { paint.setShader(new LinearGradient(0, 0, 0, h * 0.62f, Color.rgb(255, 183, 90), Color.rgb(232, 110, 38), Shader.TileMode.CLAMP)); canvas.drawRect(0, 0, w, h * 0.62f, paint); paint.setShader(null); paint.setColor(Color.rgb(255, 210, 122)); canvas.drawCircle(w * 0.34f, h * 0.44f, w * 0.085f, paint); paint.setColor(Color.rgb(122, 74, 34)); canvas.drawRect(0, h * 0.62f, w, h, paint); paint.setColor(Color.rgb(58, 36, 16)); float tx = w * 0.74f; float ty = h * 0.60f; paint.setStrokeWidth(w * 0.012f); canvas.drawLine(tx, ty, tx + w * 0.01f, h * 0.52f, paint); canvas.drawLine(tx, h * 0.55f, tx - w * 0.09f, h * 0.50f, paint); canvas.drawLine(tx, h * 0.55f, tx + w * 0.10f, h * 0.49f, paint); canvas.drawOval(tx - w * 0.16f, h * 0.44f, tx + w * 0.17f, h * 0.52f, paint); paint.setColor(Color.rgb(74, 44, 18)); float gx = w * 0.20f; float gy = h * 0.66f; canvas.drawOval(gx - w * 0.045f, gy - h * 0.02f, gx + w * 0.045f, gy + h * 0.02f, paint); paint.setStrokeWidth(w * 0.016f); canvas.drawLine(gx + w * 0.03f, gy - h * 0.01f, gx + w * 0.05f, gy - h * 0.075f, paint); canvas.drawOval(gx + w * 0.035f, gy - h * 0.095f, gx + w * 0.065f, gy - h * 0.07f, paint); canvas.drawLine(gx - w * 0.03f, gy + h * 0.015f, gx - w * 0.03f, gy + h * 0.06f, paint); canvas.drawLine(gx + w * 0.03f, gy + h * 0.015f, gx + w * 0.03f, gy + h * 0.06f, paint); paint.setStrokeWidth(w * 0.006f); paint.setColor(Color.rgb(232, 196, 120)); for (int i = 0; i < 12; i++) { float x = w * (0.05f + i * 0.08f); canvas.drawLine(x, h * 0.97f, x + w * 0.01f, h * 0.93f, paint); } } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.38f; int alpha = (int) (flagAlpha * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.30f, 0.05f, 0.30f, 0.05f, 0.30f}; float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } float cx = w / 2f; float cy = flagH / 2f; paint.setColor(Color.rgb(187, 10, 19)); paint.setAlpha(alpha); canvas.drawOval(cx - w * 0.075f, cy - flagH * 0.32f, cx + w * 0.075f, cy + flagH * 0.32f, paint); paint.setColor(Color.WHITE); paint.setAlpha(alpha); paint.setStrokeWidth(w * 0.008f); canvas.drawLine(cx - w * 0.14f, cy - flagH * 0.28f, cx + w * 0.14f, cy + flagH * 0.28f, paint); canvas.drawLine(cx - w * 0.14f, cy + flagH * 0.28f, cx + w * 0.14f, cy - flagH * 0.28f, paint); canvas.drawLine(cx, cy - flagH * 0.30f, cx, cy + flagH * 0.30f, paint); paint.setAlpha(255); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
+    private void applyTheme(String theme) { currentTheme = theme; if ("arctic".equals(theme)) { BG = Color.rgb(222, 233, 242); SURFACE = Color.rgb(244, 248, 252); MINT = Color.rgb(20, 115, 94); TEXT = Color.rgb(23, 42, 55); MUTED = Color.rgb(75, 98, 112); } else if ("graphite".equals(theme)) { BG = Color.rgb(27, 29, 34); SURFACE = Color.rgb(43, 46, 53); MINT = Color.rgb(143, 209, 184); TEXT = Color.rgb(237, 242, 239); MUTED = Color.rgb(168, 180, 174); } else if ("amoled".equals(theme)) { BG = Color.BLACK; SURFACE = Color.rgb(12, 14, 14); MINT = Color.rgb(130, 220, 184); TEXT = Color.WHITE; MUTED = Color.rgb(175, 190, 182); } else if ("nyumbani".equals(theme)) { BG = Color.rgb(46, 26, 14); SURFACE = Color.rgb(92, 52, 26); MINT = Color.rgb(255, 183, 77); TEXT = Color.rgb(255, 244, 220); MUTED = Color.rgb(232, 196, 150); } else { BG = Color.rgb(15, 30, 25); SURFACE = Color.rgb(27, 47, 39); MINT = Color.rgb(161, 211, 174); TEXT = Color.rgb(237, 244, 237); MUTED = Color.rgb(177, 194, 181); } if (root != null) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); updateBackgroundOverlay(); } }
+    // Background overlay: the Nyumbani savannah photo (Nyumbani theme only) plus
+    // a waving Kenya flag in the top quarter, almost see-through (alpha ~0.25),
+    // on EVERY theme while the toggle is on. The flag keeps waving forever;
+    // it never fades away. The overlay draws the theme colour itself when the
+    // photo is off, so the flag stays visible on Forest/Arctic/Graphite/AMOLED.
+    private static final float FLAG_ALPHA = 0.25f;
+    private boolean flagOn() { return preferences.getBoolean("kenyaFlagOn", true); }
+    private void updateBackgroundOverlay() {
+        if (root == null) return;
+        boolean needOverlay = "nyumbani".equals(currentTheme) || flagOn();
+        if (!needOverlay) { hideBackgroundOverlay(); root.setBackgroundColor(BG); return; }
+        root.setBackgroundColor(Color.TRANSPARENT);
+        showBackgroundOverlay();
+    }
+    private void showBackgroundOverlay() {
+        if (nyumbaniBackgroundView != null) {
+            nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+            nyumbaniBackgroundView.setFlagOn(flagOn());
+            nyumbaniBackgroundView.setBgColor(BG);
+            if (nyumbaniWaveAnimator != null && !nyumbaniWaveAnimator.isRunning()) nyumbaniWaveAnimator.start();
+            return;
+        }
+        nyumbaniBackgroundView = new NyumbaniBackgroundView(this);
+        nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+        nyumbaniBackgroundView.setFlagOn(flagOn());
+        nyumbaniBackgroundView.setBgColor(BG);
+        android.view.View decor = getWindow().getDecorView();
+        if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).addView(nyumbaniBackgroundView, 0, new android.view.ViewGroup.LayoutParams(-1, -1));
+        nyumbaniWaveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+        nyumbaniWaveAnimator.setDuration(1800);
+        nyumbaniWaveAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        nyumbaniWaveAnimator.addUpdateListener(a -> { if (nyumbaniBackgroundView != null) nyumbaniBackgroundView.setWavePhase((Float) a.getAnimatedValue()); });
+        nyumbaniWaveAnimator.start();
+    }
+    private void hideBackgroundOverlay() { if (nyumbaniWaveAnimator != null) nyumbaniWaveAnimator.cancel(); if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
+    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
+        // Realistic Nyumbani photo (option 3: dusk savannah, acacia + giraffe).
+        // Center-crop it to fill the screen, whatever the phone's shape is.
+        if (savannahPhoto != null && !savannahPhoto.isRecycled()) {
+            float bw = savannahPhoto.getWidth(); float bh = savannahPhoto.getHeight();
+            float scale = Math.max(w / bw, h / bh);
+            float dw = bw * scale; float dh = bh * scale;
+            float left = (w - dw) / 2f; float top = (h - dh) / 2f;
+            srcRect.set(0, 0, (int) bw, (int) bh); dstRect.set(left, top, left + dw, top + dh);
+            paint.setShader(null); paint.setAlpha(255);
+            canvas.drawBitmap(savannahPhoto, srcRect, dstRect, paint);
+        } else {
+            // Fallback if the photo could not load: warm sunset brown.
+            paint.setShader(null); paint.setColor(Color.rgb(46, 26, 14)); canvas.drawRect(0, 0, w, h, paint);
+        }
+        // Readability scrim: a soft dark wash so cream text on Home/Ask/Memory/
+        // Tasks stays readable over the bright photo. Strongest at the top and
+        // bottom edges, lightest in the middle so the savannah still shows.
+        paint.setShader(new LinearGradient(0, 0, 0, h, Color.argb(110, 20, 10, 5), Color.argb(40, 20, 10, 5), Color.argb(120, 20, 10, 5), new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, w, h, paint); paint.setShader(null);
+    } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.25f; int alpha = (int) (FLAG_ALPHA * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.30f, 0.05f, 0.30f, 0.05f, 0.30f}; float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } float cx = w / 2f; float cy = flagH / 2f; paint.setColor(Color.rgb(187, 10, 19)); paint.setAlpha(alpha); canvas.drawOval(cx - w * 0.075f, cy - flagH * 0.32f, cx + w * 0.075f, cy + flagH * 0.32f, paint); paint.setColor(Color.WHITE); paint.setAlpha(alpha); paint.setStrokeWidth(w * 0.008f); canvas.drawLine(cx - w * 0.14f, cy - flagH * 0.28f, cx + w * 0.14f, cy + flagH * 0.28f, paint); canvas.drawLine(cx - w * 0.14f, cy + flagH * 0.28f, cx + w * 0.14f, cy - flagH * 0.28f, paint); canvas.drawLine(cx, cy - flagH * 0.30f, cx, cy + flagH * 0.30f, paint); paint.setAlpha(255); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     // Responsive fit: TECNO Spark 50 4G and Galaxy A03 Core are both ~360-480dp
@@ -1123,5 +1177,5 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.getVisibility() == View.VISIBLE && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
-    @Override protected void onDestroy() { super.onDestroy(); hideNyumbaniBackground(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
+    @Override protected void onDestroy() { super.onDestroy(); hideBackgroundOverlay(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
 }
