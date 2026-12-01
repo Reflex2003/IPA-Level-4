@@ -254,14 +254,9 @@ body.theme-nyumbani .button--primary, body.theme-nyumbani .button--light { color
 body.theme-nyumbani .button--quiet { color: #fff4dc; background: #6e3e20; border-color: #7a4a28; }
 body.theme-nyumbani input, body.theme-nyumbani select, body.theme-nyumbani textarea { color: #fff4dc; background: #4a2a14; border-color: #7a4a28; }
 body.theme-nyumbani .main-area, body.theme-nyumbani .topbar, body.theme-nyumbani .nav-category > summary { color: #fff4dc; }
-/* Kenya flag overlay: top quarter of the screen, almost see-through
-   (opacity .25), waving forever. Shown on every theme until the toggle
-   in Settings turns it off. It never blocks clicks. */
-#kenya-flag { position: fixed; top: 0; left: 0; right: 0; height: 25vh; z-index: 0; opacity: 1; pointer-events: none; overflow: hidden; }
-#kenya-flag svg { display: block; width: 100%; height: 100%; }
-#kenya-flag .flag-wave { transform-origin: left center; animation: kenya-flag-wave 1.8s ease-in-out infinite alternate; }
-@keyframes kenya-flag-wave { from { transform: skewY(-1.2deg) scaleX(1.01); } to { transform: skewY(1.2deg) scaleX(1); } }
-body.kenya-flag-off #kenya-flag { display: none; }
+/* Kenya strip only: no large flag, no shield. The strip is a thin line at
+   the very top of the screen (see .kenya-strip below). The Settings toggle
+   hides the strip via body.kenya-strip-off. */
 .app-shell { position: relative; z-index: 1; }
 body.theme-arctic .main-area, body.theme-arctic .topbar, body.theme-arctic .nav-category > summary { color: #10202c; }
 body.theme-arctic .sidebar, body.theme-arctic .nav-category[open] > summary { background: #e4edf4; }
@@ -426,8 +421,12 @@ body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26
 /* 27. A small Kenya touch on every theme: a thin black-red-green strip at the
    very top of the screen, on all themes, not only Nyumbani. */
 /* Kenya strip: the real flag's fimbriation — thin white lines between the
-   black, red and green bands, white kept small (2% each) like the real flag. */
-.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 31%, #fff 31% 33%, #922529 33% 64%, #fff 64% 66%, #006341 66% 100%); opacity: .85; }
+   black, red and green bands. Proportions match the real flag (30/5/30/5/30):
+   black 30%, white 5%, red 30%, white 5%, green 30%. The arrangement is
+   left-to-right black, red, green, exactly as it was — only the white
+   fimbriation was added. No shield, no large flag. */
+.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 30%, #fff 30% 35%, #922529 35% 65%, #fff 65% 70%, #006341 70% 100%); opacity: .85; }
+body.kenya-strip-off .kenya-strip { display: none; }
 /* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
    and buttons look pressable instead of flat. */
 .metric-card, .panel, .record-card, .module-tile, .device-summary-card, .group-card { border-radius: 18px; box-shadow: 0 10px 26px #0003, inset 0 1px 0 #ffffff14; }
@@ -438,7 +437,7 @@ body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26
 .view.active { animation: view-in .22s ease-out; }
 @keyframes view-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .view.active, #kenya-flag .flag-wave, #ipa-avatar.avatar--neutral .eye, #ipa-avatar.avatar--neutral { animation: none !important; transition: none !important; }
+  .view.active, #ipa-avatar.avatar--neutral .eye, #ipa-avatar.avatar--neutral { animation: none !important; transition: none !important; }
   .button:hover, .nav-item:hover, .group-card:hover { transform: none !important; }
 }
 /* 21. Big text mode: one toggle in Settings makes text bigger everywhere. */

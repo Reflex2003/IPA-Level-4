@@ -106,5 +106,10 @@ test('batch 2: Android has the helper, share intent, search, pins and sync wirin
     assert.ok(main.includes(marker), `MainActivity missing batch 2 wiring: ${marker}`);
   }
   assert.ok(manifest.includes('android.intent.action.SEND'), 'share intent missing from AndroidManifest');
-  assert.ok(main.includes('FLAG_ALPHA = 0.25f'), 'flag alpha changed by batch 2 work');
+  // Kenya strip only (2026-12-01): no large waving flag, no shield, no
+  // FLAG_ALPHA — the strip is black/white/red/white/green, 6:1:6:1:6.
+  assert.ok(!main.includes('FLAG_ALPHA'), 'large waving flag still present in MainActivity');
+  assert.ok(!main.includes('drawWavingFlag'), 'waving flag drawing still present in MainActivity');
+  assert.ok(!main.includes('drawMaasaiShield'), 'shield drawing still present in MainActivity');
+  assert.ok(main.includes('kenyaWeights = {6f, 1f, 6f, 1f, 6f}'), 'kenya strip weights are not 6:1:6:1:6');
 });

@@ -60,17 +60,26 @@ test('settings exposes the five supported premium themes', async () => {
   }
 });
 
-test('kenya flag waves at the top on every theme and can be turned off', async () => {
+test('kenya strip only: thin black/white/red/white/green strip at the top, no large flag, no shield', async () => {
   const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
   const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
   const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
 
-  assert.ok(html.includes('id="kenya-flag"'), 'missing kenya flag overlay');
-  assert.ok(html.includes('id="kenya-flag-toggle"'), 'missing kenya flag toggle');
-  assert.match(app, /ipa-kenya-flag/);
-  assert.match(styles, /#kenya-flag/);
-  assert.match(styles, /kenya-flag-wave/);
-  assert.match(styles, /body\.kenya-flag-off #kenya-flag/);
+  // Strip only: the thin strip at the very top, with white fimbriation in
+  // the real flag's proportions (30/5/30/5/30), arrangement left-to-right
+  // black, red, green exactly as before.
+  assert.ok(html.includes('class="kenya-strip"'), 'missing kenya strip');
+  assert.ok(html.includes('id="kenya-strip-toggle"'), 'missing kenya strip toggle');
+  assert.match(app, /kenyaStripOn/);
+  assert.match(styles, /\.kenya-strip/);
+  assert.ok(styles.includes('linear-gradient(90deg, #000 0 30%, #fff 30% 35%, #922529 35% 65%, #fff 65% 70%, #006341 70% 100%)'), 'strip white fimbriation is not 30/5/30/5/30');
+  assert.match(styles, /body\.kenya-strip-off \.kenya-strip/);
+  // No large waving flag and no shield anywhere in the web app.
+  assert.ok(!html.includes('id="kenya-flag"'), 'large kenya flag overlay still present');
+  assert.ok(!html.includes('kenya-flag'), 'kenya flag overlay still referenced in html');
+  assert.ok(!styles.includes('#kenya-flag'), 'kenya flag styles still present');
+  assert.ok(!styles.includes('kenya-flag-wave'), 'kenya flag wave animation still present');
+  assert.ok(!app.includes('applyKenyaFlag'), 'waving flag toggle code still present');
   assert.ok(styles.includes('nyumbani-savannah.jpg'), 'nyumbani background photo missing');
 });
 
