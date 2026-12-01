@@ -425,7 +425,9 @@ body.theme-arctic { background: linear-gradient(rgba(238, 244, 248, .55), rgba(2
 body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26, 28, 31, .74)), url('/theme-graphite.jpg') center / cover fixed, #1a1c1f; }
 /* 27. A small Kenya touch on every theme: a thin black-red-green strip at the
    very top of the screen, on all themes, not only Nyumbani. */
-.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 33%, #922529 33% 66%, #006341 66% 100%); opacity: .85; }
+/* Kenya strip: the real flag's fimbriation — thin white lines between the
+   black, red and green bands, white kept small (2% each) like the real flag. */
+.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 31%, #fff 31% 33%, #922529 33% 64%, #fff 64% 66%, #006341 66% 100%); opacity: .85; }
 /* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
    and buttons look pressable instead of flat. */
 .metric-card, .panel, .record-card, .module-tile, .device-summary-card, .group-card { border-radius: 18px; box-shadow: 0 10px 26px #0003, inset 0 1px 0 #ffffff14; }
@@ -566,3 +568,61 @@ body.nav-compact .nav-list { align-items: center; }
   body.nav-compact .nav-category > summary { display: flex; }
   .nav-category[open] .nav-category-items { position: static; max-height: none; border: 0; background: transparent; box-shadow: none; }
 }
+
+/* ---- Web premium minimal + ideas 38-83 (2026-12-01) ---- */
+/* 1. Avatar sizes: 200px Home, 130px Ask, ~64px Settings. Gold border in Nyumbani. */
+.avatar--hero { width: 200px; height: 200px; }
+#view-chat .avatar, .chat-panel .avatar { width: 130px; height: 130px; }
+.settings-avatar { width: 64px; height: 64px; object-fit: cover; border-radius: 50%; border: 2px solid var(--gold, #f2bd5b); vertical-align: middle; margin-right: 8px; }
+body.theme-nyumbani .avatar--hero, body.theme-nyumbani .settings-avatar { border: 3px solid #ffb74d; box-shadow: 0 0 0 4px #ffb74d33, 0 14px 34px #0008; }
+@media (max-width: 600px) { .avatar--hero { width: 140px; height: 140px; } }
+/* 2. Premium minimal: one accent per theme; ghost/outline buttons except Talk to IPA (gold). */
+.button--quiet { background: transparent; border: 1px solid var(--border); }
+.talk-button--gold { color: #2e1a0e; background: var(--gold, #f2bd5b); border-color: var(--gold, #f2bd5b); box-shadow: 0 8px 22px #0005; }
+.talk-button--gold:hover { background: var(--gold, #f2bd5b); filter: brightness(1.08); }
+.nav-item--primary { font-weight: 800; }
+/* 3. Home search: same dropdown as the top search, full width on Home. */
+.home-search { position: relative; margin: 16px 0; }
+.home-search-input { max-width: none; width: 100%; min-height: 48px; font-size: 1rem; border-radius: 12px; }
+.home-search-results { left: 0; right: 0; width: auto; }
+/* 4. Photo thumbnails on nav items and section headers (Option B). Text labels stay for accessibility. */
+.nav-thumb { width: 28px; height: 28px; object-fit: cover; object-position: center; border-radius: 8px; flex: 0 0 auto; }
+.nav-item { display: flex; align-items: center; gap: 10px; }
+body.nav-compact .nav-thumb { display: none; }
+.section-thumb { width: 40px; height: 40px; object-fit: cover; object-position: center; border-radius: 10px; }
+/* Today card: the one most important thing, big and plain. */
+.today-card { margin-top: 16px; }
+.today-one-thing { font-size: 1.15rem; font-weight: 750; line-height: 1.5; margin: 6px 0; }
+/* Settings: collapsible groups. */
+.settings-group { border: 1px solid var(--border); border-radius: 14px; margin-bottom: 12px; background: var(--panel); }
+.settings-group > summary { cursor: pointer; padding: 14px 18px; font-weight: 800; color: var(--mint); }
+.settings-group > .panel { border: 0; background: transparent; box-shadow: none; }
+/* Ask keyboard (first step, not a system keyboard). */
+.ask-keyboard { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.ask-keyboard button { min-height: 42px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-raised); color: inherit; font-weight: 700; }
+.ask-keyboard button[data-key="space"] { grid-column: span 6; }
+.ask-keyboard button[data-key="send"] { grid-column: span 2; color: #06241b; background: var(--mint); border-color: transparent; }
+/* Memory / receipt photo thumbnails. */
+#memory-photo-preview, #receipt-photo-preview, #camera-helper-preview { display: block; max-width: 180px; max-height: 180px; margin-top: 8px; border-radius: 10px; object-fit: cover; }
+#memory-photo-preview[hidden], #receipt-photo-preview[hidden], #camera-helper-preview[hidden], #music-player[hidden] { display: none; }
+.memory-photo-thumb, .receipt-photo-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.study-timer { font-size: 2rem; font-weight: 800; letter-spacing: .02em; margin: 8px 0; }
+/* 5. New themes 77-83 — shared palettes with Android. Photos are added by a
+   separate step; if a photo file is missing the solid colour underneath shows. */
+body.theme-mombasa { --bg: #0a3d4a; --panel: #105e6e; --panel-raised: #157083; --border: #1d7a8c; --mint: #2ec4b6; --gold: #2ec4b6; --muted: #a8d8d2; color: #eaf7f5; background: linear-gradient(rgba(10, 61, 74, .55), rgba(10, 61, 74, .68)), url('/theme-mombasa.jpg') center / cover fixed, #0a3d4a; }
+body.theme-nairobi { --bg: #12082b; --panel: #241243; --panel-raised: #2f1a55; --border: #4a2a7a; --mint: #c084fc; --gold: #c084fc; --muted: #c9b8e8; color: #f3efff; background: linear-gradient(rgba(18, 8, 43, .55), rgba(18, 8, 43, .68)), url('/theme-nairobi.jpg') center / cover fixed, #12082b; }
+body.theme-maasai { --bg: #3d0a0a; --panel: #6b1111; --panel-raised: #7d1818; --border: #962222; --mint: #ff5a5a; --gold: #ff5a5a; --muted: #f0b8a8; color: #ffe9d6; background: linear-gradient(rgba(61, 10, 10, .55), rgba(61, 10, 10, .68)), url('/theme-maasai.jpg') center / cover fixed, #3d0a0a; }
+body.theme-coffee { --bg: #241611; --panel: #3d2718; --panel-raised: #4d3220; --border: #6b4a2e; --mint: #d9a05b; --gold: #d9a05b; --muted: #d8bf9e; color: #f7ead9; background: linear-gradient(rgba(36, 22, 17, .55), rgba(36, 22, 17, .68)), url('/theme-coffee.jpg') center / cover fixed, #241611; }
+body.theme-galaxy { --bg: #050510; --panel: #12122b; --panel-raised: #1a1a38; --border: #2e2e55; --mint: #8b7cff; --gold: #8b7cff; --muted: #b3b3e0; color: #e8e8ff; background: linear-gradient(rgba(5, 5, 16, .55), rgba(5, 5, 16, .68)), url('/theme-galaxy.jpg') center / cover fixed, #050510; }
+body.theme-greengold { --bg: #0e2a1a; --panel: #1c4a2e; --panel-raised: #245c3a; --border: #35744a; --mint: #d4af37; --gold: #d4af37; --muted: #b8d0ae; color: #eef7e8; background: linear-gradient(rgba(14, 42, 26, .55), rgba(14, 42, 26, .68)), url('/theme-greengold.jpg') center / cover fixed, #0e2a1a; }
+body.theme-lakesunset { --bg: #2b1a2e; --panel: #4a2a3a; --panel-raised: #5c3547; --border: #7a4a5c; --mint: #ff8a5c; --gold: #ff8a5c; --muted: #e8b8a8; color: #ffefe6; background: linear-gradient(rgba(43, 26, 46, .55), rgba(43, 26, 46, .68)), url('/theme-lakesunset.jpg') center / cover fixed, #2b1a2e; }
+body.theme-mombasa .sidebar, body.theme-nairobi .sidebar, body.theme-maasai .sidebar, body.theme-coffee .sidebar, body.theme-galaxy .sidebar, body.theme-greengold .sidebar, body.theme-lakesunset .sidebar { background: color-mix(in srgb, var(--panel) 88%, transparent); border-right-color: var(--border); }
+body.theme-mombasa .nav-item, body.theme-nairobi .nav-item, body.theme-maasai .nav-item, body.theme-coffee .nav-item, body.theme-galaxy .nav-item, body.theme-greengold .nav-item, body.theme-lakesunset .nav-item { color: var(--muted); }
+body.theme-mombasa .nav-item.active, body.theme-nairobi .nav-item.active, body.theme-maasai .nav-item.active, body.theme-coffee .nav-item.active, body.theme-galaxy .nav-item.active, body.theme-greengold .nav-item.active, body.theme-lakesunset .nav-item.active { color: var(--mint); }
+body.theme-mombasa .panel, body.theme-nairobi .panel, body.theme-maasai .panel, body.theme-coffee .panel, body.theme-galaxy .panel, body.theme-greengold .panel, body.theme-lakesunset .panel,
+body.theme-mombasa .metric-card, body.theme-nairobi .metric-card, body.theme-maasai .metric-card, body.theme-coffee .metric-card, body.theme-galaxy .metric-card, body.theme-greengold .metric-card, body.theme-lakesunset .metric-card,
+body.theme-mombasa .record-card, body.theme-nairobi .record-card, body.theme-maasai .record-card, body.theme-coffee .record-card, body.theme-galaxy .record-card, body.theme-greengold .record-card, body.theme-lakesunset .record-card { background: var(--panel); border-color: var(--border); color: inherit; }
+body.theme-mombasa .button--primary, body.theme-nairobi .button--primary, body.theme-maasai .button--primary, body.theme-coffee .button--primary, body.theme-galaxy .button--primary, body.theme-greengold .button--primary, body.theme-lakesunset .button--primary { color: #101010; background: var(--mint); }
+body.theme-mombasa input, body.theme-nairobi input, body.theme-maasai input, body.theme-coffee input, body.theme-galaxy input, body.theme-greengold input, body.theme-lakesunset input,
+body.theme-mombasa select, body.theme-nairobi select, body.theme-maasai select, body.theme-coffee select, body.theme-galaxy select, body.theme-greengold select, body.theme-lakesunset select,
+body.theme-mombasa textarea, body.theme-nairobi textarea, body.theme-maasai textarea, body.theme-coffee textarea, body.theme-galaxy textarea, body.theme-greengold textarea, body.theme-lakesunset textarea { color: inherit; background: var(--bg); border-color: var(--border); }

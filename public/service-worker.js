@@ -17,12 +17,24 @@ const APP_SHELL = [
   '/theme-forest.jpg',
   '/theme-arctic.jpg',
   '/theme-graphite.jpg',
+  '/theme-mombasa.jpg',
+  '/theme-nairobi.jpg',
+  '/theme-maasai.jpg',
+  '/theme-coffee.jpg',
+  '/theme-galaxy.jpg',
+  '/theme-greengold.jpg',
+  '/theme-lakesunset.jpg',
   '/ipa-icon-192.png',
   '/ipa-icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const results = await Promise.allSettled(APP_SHELL.map((url) => cache.add(url)));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) console.warn(`IPA shell: ${failed.length} asset(s) not cached (theme photo may not exist yet).`);
+  })());
   self.skipWaiting();
 });
 
