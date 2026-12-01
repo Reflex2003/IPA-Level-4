@@ -253,15 +253,91 @@ public final class MainActivity extends Activity {
         content.post(this::revealVisibleChildren);
     }
 
+    // Workspace is the phone's own workspace first. The laptop is only an
+    // option: if the workspace link is on AND the laptop answers, the laptop
+    // WebView opens. Otherwise — link off, laptop off, no network — the phone
+    // shows its own workspace (Ask, Memory, Tasks, history, device status)
+    // with no dead end and no "start IPA on the laptop" screen.
     private void showWorkspace() {
         if (continuousListening) stopContinuousVoice();
+        currentPage = "Workspace"; updateNavigationSelection(currentPage);
+        if (workspaceView != null) workspaceView.setVisibility(View.GONE);
+        String saved = preferences.getString("laptopAddress", "").trim().replaceAll("/+$", "");
+        if (!preferences.getBoolean("linkWorkspaceOn", false) || saved.isBlank()) {
+            showPhoneWorkspace(false, "");
+            return;
+        }
+        // Link is on: check the laptop answers before opening its WebView.
+        // A short "Checking…" page is shown while the probe runs, so the tab
+        // never sits on a blank or error-only screen.
+        pageScroll.setVisibility(View.VISIBLE); content.removeAllViews();
+        title("Workspace", "Checking the laptop workspace…");
+        card("Please wait", "IPA is checking if the laptop answers. Your workspace on this phone is ready either way.");
+        probeLaptopWorkspace(
+            () -> runOnUiThread(this::showLaptopWorkspace),
+            () -> runOnUiThread(() -> showPhoneWorkspace(true, saved)));
+    }
+
+    // The phone's own workspace. Works with the laptop off, no ADB tunnel,
+    // no network. Built from the same on-phone pieces as Home / Ask / Memory /
+    // Tasks / History — nothing here needs the laptop.
+    private void showPhoneWorkspace(boolean laptopTried, String laptopAddress) {
+        if (workspaceView != null) workspaceView.setVisibility(View.GONE);
+        pageScroll.setVisibility(View.VISIBLE);
+        currentPage = "Workspace"; updateNavigationSelection(currentPage);
+        content.removeAllViews();
+        title("Workspace", "Your workspace on this phone");
+        avatar("Idle");
+        if (laptopTried) {
+            card("Laptop workspace is not reachable right now", "This is your workspace on this phone. Everything below works without the laptop.");
+            Button retry = button("Try laptop again"); retry.setOnClickListener(v -> showWorkspace()); content.addView(retry, match());
+        } else {
+            card("This phone's workspace", "This works without the laptop. Your memory, tasks and history live on this phone.");
+        }
+        int memoryCount = store.list("memory").size(); int taskCount = store.list("task").size();
+        card("My workspace on this phone", memoryCount + " saved memories · " + taskCount + " tasks.");
+        LinearLayout askRow = pairRow(); Button ask = button("Ask IPA"); ask.setOnClickListener(v -> showPage("Ask")); Button listen = button("Start listening"); listen.setOnClickListener(v -> startListeningFromHome());
+        addToPairRow(askRow, ask, listen); content.addView(askRow, match());
+        LinearLayout workRow = pairRow(); Button openMemory = button("Open Memory"); openMemory.setOnClickListener(v -> showPage("Memory")); Button openTasks = button("Open Tasks"); openTasks.setOnClickListener(v -> showPage("Tasks"));
+        addToPairRow(workRow, openMemory, openTasks); content.addView(workRow, match());
+        // A quick look at what's saved, without leaving the workspace.
+        List<String> memories = store.list("memory");
+        if (!memories.isEmpty()) { StringBuilder recent = new StringBuilder(); for (int i = 0; i < Math.min(memories.size(), 3); i++) { String[] parts = memories.get(i).split("\\|", 4); if (i > 0) recent.append("\n"); recent.append("· ").append(parts.length > 1 ? parts[1] : "Memory"); } card("Recent memories", recent.toString()); }
+        List<String> tasks = store.list("task");
+        if (!tasks.isEmpty()) { StringBuilder open = new StringBuilder(); int shown = 0; for (String record : tasks) { String[] parts = record.split("\\|", 4); boolean done = parts.length > 3 && "1".equals(parts[3]); if (done) continue; if (shown > 0) open.append("\n"); open.append("· ").append(parts.length > 1 ? parts[1] : "Task"); if (++shown >= 3) break; } if (shown > 0) card("Open tasks", open.toString()); }
+        List<String> history = store.list("history");
+        if (!history.isEmpty()) { String[] parts = history.get(history.size() - 1).split("\\|", 4); card("Last thing", (parts.length > 1 ? parts[1] : "Action") + (parts.length > 2 ? ": " + parts[2] : "")); }
+        Button historyButton = button("See recent actions"); historyButton.setOnClickListener(v -> showPage("History")); content.addView(historyButton, match());
+        card("This device", deviceSummary());
+        Button network = button("Connect devices & network"); network.setOnClickListener(v -> showPage("Network")); content.addView(network, match());
+        content.setAlpha(1f); content.setRotationX(0f);
+        content.post(this::revealVisibleChildren);
+    }
+
+    // One quick probe of the linked laptop (same 3s/5s check as "Check the
+    // laptop link"). Runs off the UI thread; onOk/onFail run on the worker
+    // thread, so callers must post back to the UI thread.
+    private void probeLaptopWorkspace(Runnable onOk, Runnable onFail) {
+        String address = preferences.getString("laptopAddress", "").trim().replaceAll("/+$", "");
+        if (address.isBlank() || !preferences.getBoolean("linkWorkspaceOn", false)) { onFail.run(); return; }
+        worker.execute(() -> {
+            try { HttpURLConnection connection = (HttpURLConnection) new URL(address + "/").openConnection(); connection.setConnectTimeout(3000); connection.setReadTimeout(5000); int code = connection.getResponseCode(); connection.disconnect(); if (code >= 200 && code < 400) { onOk.run(); return; } }
+            catch (Exception ignored) { }
+            onFail.run();
+        });
+    }
+
+    // The linked laptop workspace (WebView), unchanged from before except:
+    // a load error now falls back to the phone's own workspace instead of a
+    // dead-end "laptop is not connected" page.
+    private void showLaptopWorkspace() {
         currentPage = "Workspace"; updateNavigationSelection(currentPage); pageScroll.setVisibility(View.GONE);
         if (workspaceView == null) {
             workspaceView = new WebView(this);
             WebSettings settings = workspaceView.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true); settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); settings.setSupportZoom(false);
             workspaceView.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) { android.net.Uri uri = request.getUrl(); if ("http".equals(uri.getScheme()) && isWorkspaceHost(uri.getHost())) return false; if ("https".equals(uri.getScheme())) { try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { } return true; } return true; }
-                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) view.loadDataWithBaseURL(workspaceBaseUrl(), "<meta name='viewport' content='width=device-width'><body style='font:16px sans-serif;padding:24px;background:#10251e;color:#eef'>The laptop workspace is not reachable.<br><br>Your memory and tasks on this phone still work — see Home.<br><br>To use the laptop workspace, start IPA on the laptop and link it in Network (USB link, home network or Tailscale). Then tap Workspace again.</body>", "text/html", "UTF-8", null); }
+                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) { if (request.isForMainFrame()) runOnUiThread(() -> showPhoneWorkspace(true, preferences.getString("laptopAddress", ""))); }
             });
             workspaceView.setWebChromeClient(new WebChromeClient() {
                 @Override public void onPermissionRequest(PermissionRequest request) { runOnUiThread(() -> grantWebPermissionIfAllowed(request)); }
@@ -1046,6 +1122,6 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) { if ("Voice".equals(currentPage)) showPage("Voice"); else launchVoiceInput(); } else toast("Microphone permission was not granted. Voice stays off \u2014 typing still works."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
     @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
-    @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.getVisibility() == View.VISIBLE && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
     @Override protected void onDestroy() { super.onDestroy(); hideNyumbaniBackground(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
 }
