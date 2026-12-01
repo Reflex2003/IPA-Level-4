@@ -1401,21 +1401,18 @@ function applyTheme(theme) {
 const savedTheme = localStorage.getItem('ipa-theme') || 'forest';
 applyTheme(savedTheme);
 
-// Kenya strip: thin strip at the very top, black / thin white / red /
-// thin white / green (30/5/30/5/30, like the real flag). Strip only —
-// no large flag, no shield. One toggle, works on every theme, saved
-// in this browser. Default: on. (Storage key kept as 'ipa-kenya-flag'
-// so a saved On/Off choice from before still applies.)
+// Kenya flag: waving, almost see-through, top quarter of the screen.
+// One toggle, works on every theme, saved in this browser. Default: on.
 const FLAG_KEY = 'ipa-kenya-flag';
-let kenyaStripOn = localStorage.getItem(FLAG_KEY) !== 'off';
-function applyKenyaStrip() {
-  document.body.classList.toggle('kenya-strip-off', !kenyaStripOn);
-  const toggle = $('#kenya-strip-toggle');
-  if (toggle) toggle.textContent = kenyaStripOn ? 'Kenya strip: On' : 'Kenya strip: Off';
-  localStorage.setItem(FLAG_KEY, kenyaStripOn ? 'on' : 'off');
+let kenyaFlagOn = localStorage.getItem(FLAG_KEY) !== 'off';
+function applyKenyaFlag() {
+  document.body.classList.toggle('kenya-flag-off', !kenyaFlagOn);
+  const toggle = $('#kenya-flag-toggle');
+  if (toggle) toggle.textContent = kenyaFlagOn ? 'Kenya flag: On' : 'Kenya flag: Off';
+  localStorage.setItem(FLAG_KEY, kenyaFlagOn ? 'on' : 'off');
 }
-applyKenyaStrip();
-$('#kenya-strip-toggle').addEventListener('click', () => { kenyaStripOn = !kenyaStripOn; applyKenyaStrip(); });
+applyKenyaFlag();
+$('#kenya-flag-toggle').addEventListener('click', () => { kenyaFlagOn = !kenyaFlagOn; applyKenyaFlag(); });
 
 // Big text mode: one toggle in Settings, saved in this browser.
 const BIG_TEXT_KEY = 'ipa-big-text';
@@ -2133,7 +2130,7 @@ async function homeSearchIndex() {
     ['Saved places', 'Places you go to often', 'life'], ['Sleep alarm', 'Wake-up time and reminder', 'life'], ['Music player', 'Play an audio file you pick', 'life'],
     ['Camera helper', 'Take a photo with the camera', 'life'], ['Battery', 'Check this device battery', 'life'], ['Weekly backup', 'Download a copy of your memories and tasks', 'life'],
     ['Find my phone', 'Ring my phone (needs the phone app)', 'life'], ['Weather', 'Murang\'a weather link', 'life'], ['News', 'Open a news site', 'life'],
-    ['Football scores', 'Pick your team, open live scores', 'life'], ['Kenya strip', 'Turn the Kenya strip on or off', 'settings'], ['Theme', 'Change the look of IPA', 'settings'],
+    ['Football scores', 'Pick your team, open live scores', 'life'], ['Kenya flag', 'Turn the waving flag on or off', 'settings'], ['Theme', 'Change the look of IPA', 'settings'],
     ['Backup', 'Download a copy of everything', 'settings'], ['Voice replies', 'IPA reads answers out loud', 'settings'],
   ];
   for (const [title, subtitle, target] of features) items.push({ title, subtitle, category: 'feature', target });

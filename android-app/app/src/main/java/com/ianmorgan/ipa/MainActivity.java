@@ -136,13 +136,13 @@ public final class MainActivity extends Activity {
     private LocalStore store;
     private SharedPreferences preferences;
     private LinearLayout root;
-    private View kenyaStrip;
     private LinearLayout content;
     private LinearLayout navigationBar;
     private ScrollView pageScroll;
     private String currentPage = "Home";
     private String currentTheme = "forest";
     private NyumbaniBackgroundView nyumbaniBackgroundView;
+    private ValueAnimator nyumbaniWaveAnimator;
     private Uri pendingPhoto;
     private File pendingPhotoFile;
     private TextToSpeech textToSpeech;
@@ -208,16 +208,13 @@ public final class MainActivity extends Activity {
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); // Kenya touch on every theme (not only Nyumbani): a thin black-red-green
         // strip at the very top of the screen.
-        kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
         // Kenya flag strip: black / thin white / red / thin white / green,
         // like the real flag's white fimbriation — the white bands are
-        // SMALL compared with the black, red and green bands (30/5/30/5/30).
-        // Strip only: no large waving flag, no shield — Ian asked for the
-        // strip alone, with the arrangement left exactly as it is.
+        // SMALL compared with the black, red and green bands.
         int[] kenyaColours = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)};
         float[] kenyaWeights = {6f, 1f, 6f, 1f, 6f};
         for (int i = 0; i < kenyaColours.length; i++) { View seg = new View(this); seg.setBackgroundColor(kenyaColours[i]); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(0, dp(4), kenyaWeights[i])); }
-        kenyaStrip.setVisibility(flagOn() ? View.VISIBLE : View.GONE);
         root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(4)));
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
@@ -591,7 +588,7 @@ public final class MainActivity extends Activity {
         String savedModel = preferences.getString("model", "qwen3:4b");
         for (String[] model : new String[][]{{"Ollama (on this phone or laptop)", "Model", "Models"}, {"OpenAI (online)", "Model", "Models"}, {"Google Gemini (online)", "Model", "Models"}, {"OpenRouter (online)", "Model", "Models"}, {"DeepSeek (online)", "Model", "Models"}, {"Run directly on this phone (GGUF)", "Model", "Models"}, {savedModel, "Model in use", "Models"}}) if (model[0].toLowerCase(Locale.ROOT).contains(needle)) results.add(model);
         for (String[] feature : new String[][]{{"Home", "Page", "Home"}, {"Ask IPA", "Page", "Ask"}, {"Memory", "Page", "Memory"}, {"Tasks", "Page", "Tasks"}, {"My life", "Page", "Life"}, {"Workspace", "Page", "Workspace"}, {"Recent actions", "Page", "History"}, {"Settings", "Page", "Settings"}, {"Choose a model", "Page", "Models"}, {"Voice settings", "Page", "Voice"}, {"Connect devices", "Page", "Settings"}, {"Remote (TV / AC / fan)", "Page", "Remote"}, {"Study timer", "Page", "Life"}, {"Money tracker", "Page", "Life"}, {"Saved places", "Page", "Life"}, {"Matatu times", "Page", "Life"}, {"College timetable", "Page", "Life"}, {"Call notes", "Page", "Life"}, {"Messages", "Page", "Life"}, {"Weather in Murang'a", "Page", "Life"}, {"News", "Page", "Life"}, {"Football scores", "Page", "Life"}, {"Music", "Page", "Life"}, {"Camera", "Page", "Life"}}) if (feature[0].toLowerCase(Locale.ROOT).contains(needle)) results.add(feature);
-        for (String[] setting : new String[][]{{"Theme", "Setting", "Settings"}, {"Kenya strip", "Setting", "Settings"}, {"Big text", "Setting", "Settings"}, {"Avatar", "Setting", "Settings"}, {"Backup — save a copy", "Setting", "Settings"}, {"Emergency contact", "Setting", "Settings"}, {"Guest mode", "Setting", "Settings"}, {"Battery saver", "Setting", "Settings"}, {"Data saver", "Setting", "Settings"}, {"Weekly backup", "Setting", "Settings"}, {"Family sharing", "Setting", "Settings"}, {"Voice cloning", "Setting", "Settings"}, {"Smartwatch", "Setting", "Settings"}, {"Find my phone", "Setting", "Settings"}, {"IPA keyboard", "Setting", "Settings"}}) if (setting[0].toLowerCase(Locale.ROOT).contains(needle)) results.add(setting);
+        for (String[] setting : new String[][]{{"Theme", "Setting", "Settings"}, {"Kenya flag", "Setting", "Settings"}, {"Big text", "Setting", "Settings"}, {"Avatar", "Setting", "Settings"}, {"Backup — save a copy", "Setting", "Settings"}, {"Emergency contact", "Setting", "Settings"}, {"Guest mode", "Setting", "Settings"}, {"Battery saver", "Setting", "Settings"}, {"Data saver", "Setting", "Settings"}, {"Weekly backup", "Setting", "Settings"}, {"Family sharing", "Setting", "Settings"}, {"Voice cloning", "Setting", "Settings"}, {"Smartwatch", "Setting", "Settings"}, {"Find my phone", "Setting", "Settings"}, {"IPA keyboard", "Setting", "Settings"}}) if (setting[0].toLowerCase(Locale.ROOT).contains(needle)) results.add(setting);
         Collections.sort(results, (a, b) -> a[0].compareToIgnoreCase(b[0]));
         if (results.isEmpty()) { homeSearchResults.addView(body("Nothing found for \"" + query.trim() + "\". Try fewer words.", MUTED), match()); return; }
         int shown = 0;
@@ -1377,10 +1374,10 @@ public final class MainActivity extends Activity {
         // Batch 2 (item 15): automatic theme — dark AMOLED at night or when
         // battery saver is on, your picked theme in the day. Manual pick wins.
         Spinner themeMode = new Spinner(this); String[] themeModes = {"Theme: I choose", "Theme: Automatic (dark at night)"}; themeMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themeModes)); themeMode.setSelection("auto".equals(preferences.getString("themeMode", "manual")) ? 1 : 0); themeMode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String mode = position == 1 ? "auto" : "manual"; if (!mode.equals(preferences.getString("themeMode", "manual"))) { preferences.edit().putString("themeMode", mode).apply(); applyTheme(resolveTheme()); toast(mode.equals("auto") ? "Automatic theme is on: dark at night or when battery saver is on." : "You choose the theme."); showPage("Settings"); } } }); content.addView(themeMode, match());
-        Button flagToggle = button(flagOn() ? "Kenya strip: On \u00b7 Turn off" : "Kenya strip: Off \u00b7 Turn on");
-        flagToggle.setOnClickListener(v -> { boolean next = !flagOn(); preferences.edit().putBoolean("kenyaFlagOn", next).apply(); if (kenyaStrip != null) kenyaStrip.setVisibility(next ? View.VISIBLE : View.GONE); updateBackgroundOverlay(); toast(next ? "Kenya strip is on, at the top of the screen on every theme." : "Kenya strip is off."); showPage("Settings"); });
+        Button flagToggle = button(flagOn() ? "Kenya flag: On \u00b7 Turn off" : "Kenya flag: Off \u00b7 Turn on");
+        flagToggle.setOnClickListener(v -> { boolean next = !flagOn(); preferences.edit().putBoolean("kenyaFlagOn", next).apply(); updateBackgroundOverlay(); toast(next ? "Kenya flag is on. It waves at the top of the screen on every theme." : "Kenya flag is off."); showPage("Settings"); });
         content.addView(flagToggle, match());
-        card("Kenya strip", "A thin Kenya strip — black, thin white, red, thin white, green — at the very top of the screen. It stays on every theme until you turn it off here. No large flag, no shield.");
+        card("Kenya flag", "A waving Kenya flag, almost see-through, at the top quarter of the screen. It stays on every theme until you turn it off here.");
         Button bigTextToggle = button(isBigText() ? "Big text: On \u00b7 Turn off" : "Big text: Off \u00b7 Turn on");
         bigTextToggle.setOnClickListener(v -> { boolean next = !isBigText(); preferences.edit().putBoolean("bigText", next).apply(); toast(next ? "Big text is on." : "Big text is off."); showPage("Settings"); });
         content.addView(bigTextToggle, match());
@@ -2232,17 +2229,20 @@ public final class MainActivity extends Activity {
     private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize((isNarrowScreen() ? 14 : 15) + (isBigText() ? 3 : 0)); return v; }
     private GradientDrawable background(int color, int radius) { GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(218, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(190, Color.red(color), Color.green(color), Color.blue(color))}); d.setCornerRadius(dp(radius)); d.setStroke(dp(1), Color.argb(90, Color.red(MINT), Color.green(MINT), Color.blue(MINT))); return d; }
     private void applyTheme(String theme) { currentTheme = theme; if ("mombasa".equals(theme)) { BG = Color.rgb(10, 61, 74); SURFACE = Color.rgb(16, 94, 110); MINT = Color.rgb(46, 196, 182); TEXT = Color.rgb(234, 247, 245); MUTED = Color.rgb(180, 220, 215); } else if ("nairobi".equals(theme)) { BG = Color.rgb(18, 8, 43); SURFACE = Color.rgb(36, 18, 67); MINT = Color.rgb(192, 132, 252); TEXT = Color.rgb(243, 239, 255); MUTED = Color.rgb(200, 190, 230); } else if ("maasai".equals(theme)) { BG = Color.rgb(61, 10, 10); SURFACE = Color.rgb(107, 17, 17); MINT = Color.rgb(255, 90, 90); TEXT = Color.rgb(255, 233, 214); MUTED = Color.rgb(240, 200, 180); } else if ("coffee".equals(theme)) { BG = Color.rgb(36, 22, 17); SURFACE = Color.rgb(61, 39, 24); MINT = Color.rgb(217, 160, 91); TEXT = Color.rgb(247, 234, 217); MUTED = Color.rgb(210, 190, 165); } else if ("galaxy".equals(theme)) { BG = Color.rgb(5, 5, 16); SURFACE = Color.rgb(18, 18, 43); MINT = Color.rgb(139, 124, 255); TEXT = Color.rgb(232, 232, 255); MUTED = Color.rgb(190, 190, 220); } else if ("greengold".equals(theme)) { BG = Color.rgb(14, 42, 26); SURFACE = Color.rgb(28, 74, 46); MINT = Color.rgb(212, 175, 55); TEXT = Color.rgb(238, 247, 232); MUTED = Color.rgb(200, 220, 200); } else if ("lakesunset".equals(theme)) { BG = Color.rgb(43, 26, 46); SURFACE = Color.rgb(74, 42, 58); MINT = Color.rgb(255, 138, 92); TEXT = Color.rgb(255, 239, 230); MUTED = Color.rgb(235, 205, 195); } else if ("arctic".equals(theme)) { BG = Color.rgb(222, 233, 242); SURFACE = Color.rgb(244, 248, 252); MINT = Color.rgb(20, 115, 94); TEXT = Color.rgb(23, 42, 55); MUTED = Color.rgb(75, 98, 112); } else if ("graphite".equals(theme)) { BG = Color.rgb(27, 29, 34); SURFACE = Color.rgb(43, 46, 53); MINT = Color.rgb(143, 209, 184); TEXT = Color.rgb(237, 242, 239); MUTED = Color.rgb(168, 180, 174); } else if ("amoled".equals(theme)) { BG = Color.BLACK; SURFACE = Color.rgb(12, 14, 14); MINT = Color.rgb(130, 220, 184); TEXT = Color.WHITE; MUTED = Color.rgb(175, 190, 182); } else if ("nyumbani".equals(theme)) { BG = Color.rgb(46, 26, 14); SURFACE = Color.rgb(92, 52, 26); MINT = Color.rgb(255, 183, 77); TEXT = Color.rgb(255, 244, 220); MUTED = Color.rgb(232, 196, 150); } else { BG = Color.rgb(15, 30, 25); SURFACE = Color.rgb(27, 47, 39); MINT = Color.rgb(161, 211, 174); TEXT = Color.rgb(237, 244, 237); MUTED = Color.rgb(177, 194, 181); } if (root != null) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); updateBackgroundOverlay(); } }
-    // Background overlay: the theme photo only (Nyumbani savannah, Forest,
-    // Arctic, and the other theme photos). The Kenya strip is separate —
-    // a thin strip at the very top, added in onCreate. There is no large
-    // waving flag and no shield any more: Ian asked for the strip alone.
+    // Background overlay: the Nyumbani savannah photo (Nyumbani theme only) plus
+    // a waving Kenya flag in the top quarter, almost see-through (alpha ~0.25),
+    // on EVERY theme while the toggle is on. The flag keeps waving forever;
+    // no shield — Ian asked for the shield removed, the waving flag stays.
+    // it never fades away. The overlay draws the theme colour itself when the
+    // photo is off, so the flag stays visible on Forest/Arctic/Graphite/AMOLED.
+    private static final float FLAG_ALPHA = 0.25f; // No shield: Ian asked for the shield removed, the waving flag stays.
     private boolean flagOn() { return preferences.getBoolean("kenyaFlagOn", true); }
     // Themes with a real photo background. AMOLED has none on purpose:
     // plain black saves battery, and a photo would defeat the point.
     private boolean hasThemePhoto() { return !"amoled".equals(currentTheme); } // Every other theme has a verified photo in drawable-nodpi; AMOLED stays plain black on purpose.
     private void updateBackgroundOverlay() {
         if (root == null) return;
-        boolean needOverlay = hasThemePhoto();
+        boolean needOverlay = hasThemePhoto() || flagOn();
         if (!needOverlay) { hideBackgroundOverlay(); root.setBackgroundColor(BG); return; }
         root.setBackgroundColor(Color.TRANSPARENT);
         showBackgroundOverlay();
@@ -2250,21 +2250,29 @@ public final class MainActivity extends Activity {
     private void showBackgroundOverlay() {
         if (nyumbaniBackgroundView != null) {
             nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
+            nyumbaniBackgroundView.setFlagOn(flagOn());
             nyumbaniBackgroundView.setBgColor(BG);
+            if (nyumbaniWaveAnimator != null && !nyumbaniWaveAnimator.isRunning()) nyumbaniWaveAnimator.start();
             return;
         }
         nyumbaniBackgroundView = new NyumbaniBackgroundView(this);
         nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
+        nyumbaniBackgroundView.setFlagOn(flagOn());
         nyumbaniBackgroundView.setBgColor(BG);
         android.view.View decor = getWindow().getDecorView();
         if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).addView(nyumbaniBackgroundView, 0, new android.view.ViewGroup.LayoutParams(-1, -1));
+        nyumbaniWaveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+        nyumbaniWaveAnimator.setDuration(1800);
+        nyumbaniWaveAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        nyumbaniWaveAnimator.addUpdateListener(a -> { if (nyumbaniBackgroundView != null) nyumbaniBackgroundView.setWavePhase((Float) a.getAnimatedValue()); });
+        nyumbaniWaveAnimator.start();
     }
-    private void hideBackgroundOverlay() { if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
-    private static final class NyumbaniBackgroundView extends View { private boolean showPhoto = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private Bitmap themePhoto; private String themeName = ""; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } }
+    private void hideBackgroundOverlay() { if (nyumbaniWaveAnimator != null) nyumbaniWaveAnimator.cancel(); if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
+    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private Bitmap themePhoto; private String themeName = ""; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } }
     // Photo for the current theme: forest, snow, city night, or savannah.
     // If the photo is missing, drawPhotoBackground falls back to the theme
     // colour, so the app still looks right.
-    void setTheme(String theme) { if (theme == null || theme.equals(themeName)) return; themeName = theme; if (themePhoto != null && !themePhoto.isRecycled()) themePhoto.recycle(); themePhoto = null; String name = null; if ("forest".equals(theme)) name = "theme_forest"; else if ("arctic".equals(theme)) name = "theme_arctic"; else if ("graphite".equals(theme)) name = "theme_graphite"; else if ("nyumbani".equals(theme)) name = "nyumbani_savannah"; else if ("mombasa".equals(theme)) name = "theme_mombasa"; else if ("nairobi".equals(theme)) name = "theme_nairobi"; else if ("maasai".equals(theme)) name = "theme_maasai"; else if ("coffee".equals(theme)) name = "theme_coffee"; else if ("galaxy".equals(theme)) name = "theme_galaxy"; else if ("greengold".equals(theme)) name = "theme_greengold"; else if ("lakesunset".equals(theme)) name = "theme_lakesunset"; if (name != null) { int res = getResources().getIdentifier(name, "drawable", getContext().getPackageName()); if (res != 0) { try { themePhoto = BitmapFactory.decodeResource(getResources(), res); } catch (Exception ignored) { themePhoto = null; } } } invalidate(); } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } if (themePhoto != null && !themePhoto.isRecycled()) { themePhoto.recycle(); themePhoto = null; } } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } } private void drawPhotoBackground(Canvas canvas, float w, float h) {
+    void setTheme(String theme) { if (theme == null || theme.equals(themeName)) return; themeName = theme; if (themePhoto != null && !themePhoto.isRecycled()) themePhoto.recycle(); themePhoto = null; String name = null; if ("forest".equals(theme)) name = "theme_forest"; else if ("arctic".equals(theme)) name = "theme_arctic"; else if ("graphite".equals(theme)) name = "theme_graphite"; else if ("nyumbani".equals(theme)) name = "nyumbani_savannah"; else if ("mombasa".equals(theme)) name = "theme_mombasa"; else if ("nairobi".equals(theme)) name = "theme_nairobi"; else if ("maasai".equals(theme)) name = "theme_maasai"; else if ("coffee".equals(theme)) name = "theme_coffee"; else if ("galaxy".equals(theme)) name = "theme_galaxy"; else if ("greengold".equals(theme)) name = "theme_greengold"; else if ("lakesunset".equals(theme)) name = "theme_lakesunset"; if (name != null) { int res = getResources().getIdentifier(name, "drawable", getContext().getPackageName()); if (res != 0) { try { themePhoto = BitmapFactory.decodeResource(getResources(), res); } catch (Exception ignored) { themePhoto = null; } } } invalidate(); } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } if (themePhoto != null && !themePhoto.isRecycled()) { themePhoto.recycle(); themePhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
         // Realistic Nyumbani photo (option 3: dusk savannah, acacia + giraffe).
         // Center-crop it to fill the screen, whatever the phone's shape is.
         Bitmap photo = themePhoto != null ? themePhoto : savannahPhoto;
@@ -2285,8 +2293,7 @@ public final class MainActivity extends Activity {
         // bottom edges, lightest in the middle so the savannah still shows.
         paint.setShader(new LinearGradient(0, 0, 0, h, new int[]{Color.argb(110, 20, 10, 5), Color.argb(40, 20, 10, 5), Color.argb(120, 20, 10, 5)}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, paint); paint.setShader(null);
-    }
-}
+    } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.25f; int alpha = (int) (FLAG_ALPHA * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.30f, 0.05f, 0.30f, 0.05f, 0.30f}; float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } paint.setAlpha(255); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     // Responsive fit: TECNO Spark 50 4G and Galaxy A03 Core are both ~360-480dp
