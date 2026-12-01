@@ -77,6 +77,14 @@ $('#login-form').addEventListener('submit', async (event) => {
   } catch (error) { $('#login-error').textContent = error.message; $('#login-pin').select(); }
 });
 
+$('#change-pin-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = event.currentTarget; const currentPin = form.elements.currentPin.value; const newPin = form.elements.newPin.value; const status = $('#change-pin-status');
+  if (newPin !== form.elements.confirmPin.value) { status.textContent = 'The new PIN entries do not match.'; return; }
+  status.textContent = 'Changing PIN…';
+  try { await api('/api/auth/change-pin', { method: 'POST', body: { currentPin, newPin } }); form.reset(); showLogin(); status.textContent = 'PIN changed. Sign in again with your new PIN.'; }
+  catch (error) { status.textContent = error.message; }
+});
+
 $('#logout').addEventListener('click', async () => {
   try { await api('/api/logout', { method: 'POST', body: {} }); } catch { /* local sign-out still clears this page session */ }
   showLogin();

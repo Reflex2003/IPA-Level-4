@@ -224,6 +224,7 @@ function createApplication({ port = Number.parseInt(process.env.IPA_PORT || `${D
         if (!currentSession) { sendJson(response, 401, { error: 'Sign in to the local Control Centre first.' }); return; }
         if (writeMethod && (request.headers.origin !== `http://${host}` || request.headers['x-ipa-token'] !== currentSession.csrfToken)) { sendJson(response, 403, { error: 'The local session token or origin check failed. Reload the page and try again.' }); return; }
         if (pathname === '/api/logout' && request.method === 'POST') { auth.logout(sessionId); response.setHeader('Set-Cookie', auth.cookie('', 0)); sendJson(response, 200, { loggedOut: true }); return; }
+        if (pathname === '/api/auth/change-pin' && request.method === 'POST') { const body = await readBody(request); auth.changePin(body.currentPin, body.newPin); await auditLog.write('auth.pin-change', 'Local access PIN was changed.'); response.setHeader('Set-Cookie', auth.cookie('', 0)); sendJson(response, 200, { changed: true }); return; }
       }
       if (request.method === 'GET' && pathname === '/api/health') { sendJson(response, 200, { state: 'available', version: require('../package.json').version, node: process.version, uptimeSeconds: Math.floor(process.uptime()) }); return; }
       if (request.method === 'GET' && pathname === '/api/overview') {

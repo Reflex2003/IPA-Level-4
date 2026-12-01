@@ -68,6 +68,9 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import java.nio.ByteBuffer;
 import java.security.KeyStore;
+import java.security.SecureRandom;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -115,6 +118,9 @@ public final class MainActivity extends Activity {
     private EditText modelApiKeyField;
     private WebView workspaceView;
     private PermissionRequest pendingWebPermission;
+    private boolean pinDialogShown;
+    private boolean relockOnStart = true;
+    private long stoppedAt;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -129,6 +135,33 @@ public final class MainActivity extends Activity {
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
         ViewCompat.requestApplyInsets(root); showPage("Home");
     }
+
+    @Override protected void onStart() { super.onStart(); if (relockOnStart && (stoppedAt == 0 || System.currentTimeMillis() - stoppedAt > 60_000) && !pinDialogShown) showPinGate(false); }
+    @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); stoppedAt = System.currentTimeMillis(); relockOnStart = true; }
+
+    private void showPinGate(boolean changing) {
+        if (pinDialogShown) return; pinDialogShown = true;
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(22), dp(8), dp(22), dp(4));
+        EditText current = field(changing || preferences.contains("accessPinHash") ? "Current phone PIN" : "Create a phone PIN (4–8 characters)"); current.setInputType(129); fields.addView(current, match());
+        EditText next = field("New PIN · letters, numbers, symbols or emoji"); next.setInputType(129); EditText confirm = field("Confirm PIN"); confirm.setInputType(129);
+        if (changing || !preferences.contains("accessPinHash")) { fields.addView(next, match()); fields.addView(confirm, match()); }
+        boolean setup = !preferences.contains("accessPinHash");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(changing ? "Change phone PIN" : setup ? "Set up this phone" : "Unlock IPA")
+            .setMessage(changing ? "This PIN belongs only to this phone installation." : setup ? "Create a PIN to protect this IPA installation. You can use a different PIN on every phone." : "Enter the PIN for this phone.")
+            .setView(fields).setCancelable(false).setPositiveButton(changing ? "Save PIN" : setup ? "Set PIN" : "Unlock", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String entered = current.getText().toString();
+            if (changing && !pinMatches(entered) || !setup && !changing && !pinMatches(entered)) { current.setError("PIN did not match."); return; }
+            if (setup || changing) { String value = next.getText().toString(); if (!validPin(value)) { next.setError("Use 4–8 characters without spaces."); return; } if (!value.equals(confirm.getText().toString())) { confirm.setError("PINs do not match."); return; } savePin(value); }
+            pinDialogShown = false; relockOnStart = false; dialog.dismiss(); if (changing) toast("Phone PIN changed.");
+        }));
+        dialog.show();
+    }
+
+    private boolean validPin(String value) { if (value == null || value.trim().isEmpty() || !value.equals(value.trim())) return false; android.icu.text.BreakIterator it = android.icu.text.BreakIterator.getCharacterInstance(Locale.ROOT); it.setText(value); int count = 0; for (int p = it.first(); (p = it.next()) != android.icu.text.BreakIterator.DONE;) count++; return count >= 4 && count <= 8; }
+    private String pinHash(String pin, byte[] salt) { try { PBEKeySpec spec = new PBEKeySpec(pin.toCharArray(), salt, 150000, 256); byte[] bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); return Base64.encodeToString(bytes, Base64.NO_WRAP); } catch (Exception e) { throw new IllegalStateException("Phone PIN security is unavailable.", e); } }
+    private void savePin(String pin) { byte[] salt = new byte[16]; new SecureRandom().nextBytes(salt); preferences.edit().putString("accessPinSalt", Base64.encodeToString(salt, Base64.NO_WRAP)).putString("accessPinHash", pinHash(pin, salt)).apply(); }
+    private boolean pinMatches(String pin) { try { byte[] salt = Base64.decode(preferences.getString("accessPinSalt", ""), Base64.NO_WRAP); return java.security.MessageDigest.isEqual(pinHash(pin, salt).getBytes(StandardCharsets.UTF_8), preferences.getString("accessPinHash", "").getBytes(StandardCharsets.UTF_8)); } catch (Exception e) { return false; } }
 
     private View navigation() {
         navigationBar = new LinearLayout(this); navigationBar.setGravity(Gravity.CENTER); navigationBar.setPadding(dp(5), dp(5), dp(5), dp(5)); navigationBar.setBackground(background(SURFACE, 22)); navigationBar.setElevation(dp(9));
@@ -276,7 +309,7 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             String answer; boolean failed = false;
             try {
-                String model = preferences.getString("model", "qwen3:4b"); String apiKey = decryptSecret(preferences.getString("providerKey", ""));
+                String model = preferences.getString("model", "qwen3:4b"); String apiKey = storedProviderKey(provider);
                 if (model.isBlank()) throw new IllegalStateException("Choose or connect a model in Settings → Models first.");
                 if (isCloudProvider(provider) && apiKey.isBlank()) throw new IllegalStateException("Add the required API key in Settings → Models, then connect the model.");
                 if ("openai".equals(provider)) {
@@ -377,52 +410,128 @@ public final class MainActivity extends Activity {
 
     private void showSettings() {
         title("Settings", "Model and device settings for this phone node.");
+        Button changePin = button("Change this phone’s access PIN"); changePin.setOnClickListener(v -> showPinGate(true)); content.addView(changePin, match());
         TextView themeLabel = body("Appearance", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
         Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
-        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
-        AutoCompleteTextView endpoint = new AutoCompleteTextView(this); endpoint.setSingleLine(true); endpoint.setHint("Model address · leave blank for default"); endpoint.setText(preferences.getString("endpoint", "http://127.0.0.1:11434")); content.addView(endpoint, match());
-        AutoCompleteTextView model = new AutoCompleteTextView(this); model.setSingleLine(true); model.setThreshold(0); model.setHint("Choose or type a model name"); model.setText(preferences.getString("model", "qwen3:4b")); content.addView(model, match());
-        EditText apiKey = field("API key · kept encrypted on this phone"); apiKey.setInputType(129); content.addView(apiKey, match());
-        provider.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { cloudConsentVisible(providerKeys[position]); if (position == 0 && endpoint.getText().toString().isBlank()) endpoint.setText("http://127.0.0.1:11434"); else if (position == 1 && endpoint.getText().toString().equals("http://127.0.0.1:11434")) endpoint.setText(""); else if (position == 2 && endpoint.getText().toString().equals("http://127.0.0.1:11434")) endpoint.setText(""); } });
-        Button discover = button("Find available models"); discover.setOnClickListener(v -> discoverModels(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), apiKey.getText().toString().trim(), model)); content.addView(discover, match());
-        Button test = button("Test model connection"); test.setOnClickListener(v -> testConfiguredModel(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), model.getText().toString().trim(), apiKey.getText().toString().trim())); content.addView(test, match());
-        Button save = button("Save model settings"); save.setOnClickListener(v -> { String p = providerKeys[provider.getSelectedItemPosition()]; String value = endpoint.getText().toString().trim(); if ("ollama".equals(p) && !(value.startsWith("http://127.0.0.1:") || value.startsWith("http://localhost:") || value.startsWith("https://"))) { toast("For Ollama use phone localhost, USB link, or a secure HTTPS address."); return; } try { SharedPreferences.Editor edit = preferences.edit().putString("provider", p).putString("endpoint", value.isBlank() && "ollama".equals(p) ? "http://127.0.0.1:11434" : value).putString("model", model.getText().toString().trim()); if (!apiKey.getText().toString().isBlank()) edit.putString("providerKey", encryptSecret(apiKey.getText().toString().trim())); edit.apply(); toast("Model settings saved securely on this phone."); showPage("Settings"); } catch (Exception error) { toast("The API key could not be encrypted, so settings were not saved."); } }); content.addView(save, match());
+        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenRouter · 7 popular AI models", "OpenAI API", "Google Gemini API"}; String[] providerKeys = {"ollama", "openrouter", "openai", "gemini"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String savedProvider = preferences.getString("provider", "ollama"); int savedIndex = java.util.Arrays.asList(providerKeys).indexOf(savedProvider); provider.setSelection(Math.max(0, savedIndex)); content.addView(provider, match());
+        modelKeyLabel = body("API key · required for this connection", MINT); content.addView(modelKeyLabel, match());
+        modelApiKeyField = field("Paste API key · encrypted on this phone"); modelApiKeyField.setInputType(129); content.addView(modelApiKeyField, match());
+        AutoCompleteTextView model = new AutoCompleteTextView(this); model.setSingleLine(true); model.setThreshold(0); model.setHint("Choose or type a model / sub-model"); model.setText(preferences.getString("model", "qwen3:4b")); content.addView(model, match());
+        AutoCompleteTextView endpoint = new AutoCompleteTextView(this); endpoint.setSingleLine(true); endpoint.setHint("Optional model address"); endpoint.setText(preferences.getString("endpoint", defaultModelEndpoint(savedProvider))); endpoint.setVisibility(View.GONE); content.addView(endpoint, match());
+        TextView details = body("Connection address (optional)", MUTED); details.setOnClickListener(v -> endpoint.setVisibility(endpoint.getVisibility() == View.GONE ? View.VISIBLE : View.GONE)); content.addView(details, match());
+        modelStatus = body("Choose a connection method, then tap Connect model. Ollama needs an installed model; cloud methods need an API key.", MUTED); modelStatus.setTag("model-status"); content.addView(modelStatus, match());
+        provider.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String selected = providerKeys[position]; boolean local = "ollama".equals(selected); cloudConsentVisible(selected); modelKeyLabel.setVisibility(local ? View.GONE : View.VISIBLE); modelApiKeyField.setVisibility(local ? View.GONE : View.VISIBLE); modelApiKeyField.setHint(local ? "Not needed for Ollama" : "Required · kept encrypted on this phone"); String priorDefault = defaultModelEndpoint(preferences.getString("provider", "ollama")); if (endpoint.getText().toString().isBlank() || endpoint.getText().toString().equals(priorDefault)) endpoint.setText(defaultModelEndpoint(selected)); if (!savedProvider.equals(selected)) model.setText(""); modelStatus.setText("Required: " + (local ? "an Ollama model installed on this phone or laptop link." : "API key. Model address is optional; model list can load automatically.")); } });
+        Button discover = button("Find popular models"); discover.setOnClickListener(v -> discoverModels(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), modelApiKeyField.getText().toString().trim(), model)); content.addView(discover, match());
+        Button connect = button("Connect model"); connect.setOnClickListener(v -> connectModel(providerKeys[provider.getSelectedItemPosition()], endpoint.getText().toString().trim(), model, modelApiKeyField.getText().toString().trim())); content.addView(connect, match());
         card("Privacy", "API keys are encrypted with Android Keystore. Cloud messages are sent only after you allow each message. Local Ollama stays on the configured device address.");
         card("Phone node", "This APK is a native independent app with local memory and tasks. Trusted multi-device pairing and encrypted IPA-to-IPA synchronization are not included yet.");
     }
 
     private void cloudConsentVisible(String provider) { if (cloudConsent != null) { cloudConsent.setVisibility("ollama".equals(provider) ? View.GONE : View.VISIBLE); cloudConsent.setChecked(false); } }
 
-    private String providerKey(String entered) throws Exception { return entered == null || entered.isBlank() ? decryptSecret(preferences.getString("providerKey", "")) : entered; }
+    private String defaultModelEndpoint(String provider) {
+        if ("ollama".equals(provider)) return "http://127.0.0.1:11434";
+        if ("openrouter".equals(provider)) return "https://openrouter.ai/api/v1";
+        if ("openai".equals(provider)) return "https://api.openai.com/v1";
+        return "https://generativelanguage.googleapis.com/v1beta";
+    }
+
+    private String storedProviderKey(String provider) throws Exception { String saved = preferences.getString("providerKey." + provider, ""); if (saved.isBlank() && provider.equals(preferences.getString("provider", "ollama"))) saved = preferences.getString("providerKey", ""); return decryptSecret(saved); }
+    private String providerKey(String provider, String entered) throws Exception { return entered == null || entered.isBlank() ? storedProviderKey(provider) : entered; }
 
     private void discoverModels(String provider, String endpoint, String enteredKey, AutoCompleteTextView model) {
-        if ("ollama".equals(provider)) { discoverOllamaModels(endpoint, model); return; }
         worker.execute(() -> {
             try {
-                String key = providerKey(enteredKey); if (key.isBlank()) throw new IllegalStateException("Add the provider API key first.");
-                boolean gemini = "gemini".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
-                String address = gemini ? base + "/models" : base + "/models";
-                HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(15000); connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? key : "Bearer " + key);
-                JSONObject response = readResponse(connection); JSONArray entries = response.optJSONArray(gemini ? "models" : "data"); List<String> names = new ArrayList<>();
-                if (entries != null) for (int i = 0; i < entries.length(); i++) { JSONObject entry = entries.getJSONObject(i); String name = entry.optString("id", entry.optString("name", "")).replaceFirst("^models/", ""); if (!name.isBlank()) names.add(name); }
-                runOnUiThread(() -> { model.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, names)); model.showDropDown(); toast(names.size() + " models found. Choose one or type a name."); });
-            } catch (Exception error) { runOnUiThread(() -> toast("Could not find models. Check the provider, key, and connection.")); }
+                List<String> names = fetchModelChoices(provider, endpoint, providerKey(provider, enteredKey));
+                runOnUiThread(() -> {
+                    model.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, names));
+                    if (model.getText().toString().isBlank() && !names.isEmpty()) model.setText(names.get(0), false);
+                    model.showDropDown();
+                    if (modelStatus != null) modelStatus.setText(names.size() + " model choices loaded. Pick one or type its exact model ID.");
+                });
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? "Check the connection and required fields." : error.getMessage();
+                runOnUiThread(() -> { if (modelStatus != null) modelStatus.setText(message); toast("Could not find models. Check the connection and required fields."); });
+            }
         });
     }
 
+    private List<String> fetchModelChoices(String provider, String endpoint, String apiKey) throws Exception {
+        String base = endpoint == null || endpoint.isBlank() ? defaultModelEndpoint(provider) : endpoint.replaceAll("/+$", "");
+        if ("ollama".equals(provider)) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(base + "/api/tags").openConnection(); connection.setConnectTimeout(5000); connection.setReadTimeout(12000);
+            JSONArray entries = readResponse(connection).optJSONArray("models"); List<String> names = new ArrayList<>();
+            if (entries != null) for (int i = 0; i < entries.length(); i++) { String name = entries.getJSONObject(i).optString("name", ""); if (!name.isBlank()) names.add(name); }
+            return names;
+        }
+        if (apiKey == null || apiKey.isBlank()) throw new IllegalStateException("API key is required for this model connection.");
+        boolean gemini = "gemini".equals(provider); boolean openrouter = "openrouter".equals(provider);
+        if (openrouter && !base.endsWith("/api/v1")) base += "/api/v1";
+        String address = openrouter ? "https://openrouter.ai/api/v1/models?sort=most-popular&output_modalities=text" : base + "/models";
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(18000);
+        connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? apiKey : "Bearer " + apiKey);
+        JSONObject response = readResponse(connection); JSONArray entries = response.optJSONArray(gemini ? "models" : "data"); List<String> names = new ArrayList<>();
+        if (entries != null) for (int i = 0; i < entries.length(); i++) { JSONObject entry = entries.getJSONObject(i); String name = entry.optString("id", entry.optString("name", "")).replaceFirst("^models/", ""); if (!name.isBlank() && !name.contains(":free")) names.add(name); }
+        return openrouter && names.size() > 7 ? new ArrayList<>(names.subList(0, 7)) : names;
+    }
+
+    private void connectModel(String provider, String endpoint, AutoCompleteTextView modelField, String enteredKey) {
+        if (modelStatus != null) modelStatus.setText("Connecting to model…");
+        worker.execute(() -> {
+            String chosen = modelField.getText().toString().trim(); String base = endpoint.isBlank() ? defaultModelEndpoint(provider) : endpoint;
+            try {
+                String key = providerKey(provider, enteredKey);
+                if (!"ollama".equals(provider) && key.isBlank()) throw new IllegalStateException("API key is required. Add it above, then tap Connect model.");
+                if ("ollama".equals(provider) && !(base.startsWith("http://127.0.0.1:") || base.startsWith("http://localhost:") || base.startsWith("https://"))) throw new IllegalStateException("For Ollama use phone localhost, the USB link, or a secure HTTPS address.");
+                if (chosen.isBlank()) {
+                    List<String> choices = fetchModelChoices(provider, base, key);
+                    if (choices.isEmpty()) throw new IllegalStateException("No models were found. Install a model in Ollama or check the API key.");
+                    chosen = "ollama".equals(provider) && choices.contains("qwen3:4b") ? "qwen3:4b" : choices.get(0);
+                }
+                SharedPreferences.Editor edit = preferences.edit().putString("provider", provider).putString("endpoint", base).putString("model", chosen);
+                if (!enteredKey.isBlank()) edit.putString("providerKey." + provider, encryptSecret(enteredKey.trim())).putString("providerKey", encryptSecret(enteredKey.trim()));
+                edit.apply();
+                probeModel(provider, base, chosen, key);
+                String connected = "Connected · " + chosen; String finalModel = chosen;
+                runOnUiThread(() -> { modelField.setText(finalModel, false); if (modelStatus != null) modelStatus.setText(connected); cloudConsentVisible(provider); toast(connected); });
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? "Check the model and required information." : error.getMessage();
+                runOnUiThread(() -> { if (modelStatus != null) modelStatus.setText("Not connected: " + message); toast("Model connection failed. Check the required fields."); });
+            }
+        });
+    }
+
+    private void probeModel(String provider, String endpoint, String model, String key) throws Exception {
+        if (model == null || model.isBlank()) throw new IllegalStateException("Choose a model or allow IPA to select one automatically.");
+        String base = endpoint == null || endpoint.isBlank() ? defaultModelEndpoint(provider) : endpoint.replaceAll("/+$", "");
+        if ("ollama".equals(provider)) {
+            JSONObject result = readResponse(post(base + "/api/show", "", false, new JSONObject().put("model", model)));
+            if (result.length() == 0) throw new IllegalStateException("Ollama did not confirm this model. Check its exact name.");
+            return;
+        }
+        if ("openrouter".equals(provider)) {
+            if (!base.endsWith("/api/v1")) base += "/api/v1";
+            JSONObject payload = new JSONObject().put("model", model).put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", "Reply with IPA_OK.")));
+            JSONObject result = readResponse(post(base + "/chat/completions", key, false, payload));
+            if (result.optJSONArray("choices") == null) throw new IllegalStateException("OpenRouter returned no model reply.");
+            return;
+        }
+        if ("openai".equals(provider)) {
+            String url = base.endsWith("/responses") ? base : base + "/responses";
+            JSONObject result = readResponse(post(url, key, false, new JSONObject().put("model", model).put("input", "Reply with IPA_OK.")));
+            if (result.optString("output_text", "").isBlank() && result.optJSONArray("output") == null) throw new IllegalStateException("OpenAI returned no model response.");
+            return;
+        }
+        JSONObject payload = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", "Reply with IPA_OK.")))));
+        readResponse(post(base + "/models/" + model + ":generateContent", key, true, payload));
+    }
+
     private void testConfiguredModel(String provider, String endpoint, String model, String enteredKey) {
-        if ("ollama".equals(provider)) { testOllama(endpoint, model); return; }
         worker.execute(() -> {
             String result;
-            try {
-                String key = providerKey(enteredKey); if (key.isBlank()) throw new IllegalStateException("Add an API key first.");
-                boolean gemini = "gemini".equals(provider); String base = endpoint.isBlank() ? (gemini ? "https://generativelanguage.googleapis.com/v1beta" : "https://api.openai.com/v1") : endpoint.replaceAll("/+$", "");
-                String address = base + "/models";
-                HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(6000); connection.setReadTimeout(15000); connection.setRequestProperty(gemini ? "x-goog-api-key" : "Authorization", gemini ? key : "Bearer " + key);
-                int code = connection.getResponseCode(); if (code < 200 || code >= 300) throw new IllegalStateException("Provider returned " + code);
-                result = "Provider connection works" + (model.isBlank() ? "." : ". Model name: " + model); connection.disconnect();
-            } catch (Exception error) { result = "Could not connect. Check the provider, API key, and address."; }
-            String message = result; runOnUiThread(() -> toast(message));
+            try { String key = providerKey(provider, enteredKey); probeModel(provider, endpoint, model.isBlank() ? preferences.getString("model", "") : model, key); result = "Connected · " + model; }
+            catch (Exception error) { result = "Not connected: " + (error.getMessage() == null ? "check the required information." : error.getMessage()); }
+            String message = result; runOnUiThread(() -> { if (modelStatus != null) modelStatus.setText(message); Toast.makeText(this, message, Toast.LENGTH_LONG).show(); });
         });
     }
 
@@ -432,7 +541,7 @@ public final class MainActivity extends Activity {
         try (OutputStream out = connection.getOutputStream()) { out.write(payload.toString().getBytes(StandardCharsets.UTF_8)); } return connection;
     }
 
-    private JSONObject readResponse(HttpURLConnection connection) throws Exception { int status = connection.getResponseCode(); java.io.InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream(); byte[] bytes = stream.readAllBytes(); connection.disconnect(); if (status < 200 || status >= 300) throw new IllegalStateException("Model provider request failed (" + status + ")."); return new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
+    private JSONObject readResponse(HttpURLConnection connection) throws Exception { int status = connection.getResponseCode(); java.io.InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream(); byte[] bytes = stream == null ? new byte[0] : stream.readAllBytes(); connection.disconnect(); String raw = new String(bytes, StandardCharsets.UTF_8); if (status < 200 || status >= 300) { String detail = ""; try { JSONObject error = new JSONObject(raw); Object value = error.opt("error"); detail = value instanceof JSONObject ? ((JSONObject) value).optString("message", "") : String.valueOf(value == null ? "" : value); } catch (Exception ignored) { } throw new IllegalStateException("Model provider returned " + status + (detail.isBlank() ? "." : ": " + detail)); } return new JSONObject(raw); }
 
     private SecretKey secretKey() throws Exception { KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore"); keyStore.load(null); if (keyStore.containsAlias("ipa.provider.key.v1")) return (SecretKey) keyStore.getKey("ipa.provider.key.v1", null); KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"); generator.init(new KeyGenParameterSpec.Builder("ipa.provider.key.v1", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build()); return generator.generateKey(); }
     private String encryptSecret(String value) throws Exception { Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, secretKey()); byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)); ByteBuffer bytes = ByteBuffer.allocate(cipher.getIV().length + encrypted.length).put(cipher.getIV()).put(encrypted); return Base64.encodeToString(bytes.array(), Base64.NO_WRAP); }
@@ -631,7 +740,6 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
-    @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
     @Override protected void onDestroy() { super.onDestroy(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
 }
