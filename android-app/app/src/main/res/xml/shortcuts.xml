@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 4: one-tap voice. Long-press the IPA icon → "Talk to IPA" opens Ask
+     and starts listening. This is NOT a wake word: nothing listens until Ian
+     taps it, and the mic permission + IPA level still apply. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="talk_to_ipa"
+        android:enabled="true"
+        android:icon="@drawable/nav_ask"
+        android:shortcutShortLabel="Talk to IPA"
+        android:shortcutLongLabel="Talk to IPA">
+        <intent
+            android:action="com.ianmorgan.ipa.TALK"
+            android:targetPackage="com.ianmorgan.ipa"
+            android:targetClass="com.ianmorgan.ipa.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

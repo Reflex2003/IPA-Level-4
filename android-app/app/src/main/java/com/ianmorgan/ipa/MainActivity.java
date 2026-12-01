@@ -94,6 +94,8 @@ public final class MainActivity extends Activity {
     private static final int CONTINUOUS_VOICE_PERMISSION = 43;
     private static final int BLUETOOTH_PERMISSION = 44;
     private static final int PERMISSION_SCREEN_REQUEST = 46;
+    private static final int VOICE_PERMISSION = 47;
+    private static final String ACTION_TALK_TO_IPA = "com.ianmorgan.ipa.TALK";
     private int BG = Color.rgb(15, 30, 25);
     private int SURFACE = Color.rgb(27, 47, 39);
     private int MINT = Color.rgb(161, 211, 174);
@@ -114,6 +116,7 @@ public final class MainActivity extends Activity {
     private Uri pendingPhoto;
     private File pendingPhotoFile;
     private TextToSpeech textToSpeech;
+    private boolean ttsReady = false;
     private SpeechRecognizer continuousRecognizer;
     private boolean continuousListening = false;
     private boolean continuousProcessing = false;
@@ -158,14 +161,27 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
         store = new LocalStore(this); preferences = getSharedPreferences("ipa", MODE_PRIVATE);
         applyTheme(preferences.getString("theme", "forest"));
-        textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS) textToSpeech.setLanguage(Locale.getDefault()); });
+        textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) { int language = textToSpeech.setLanguage(Locale.getDefault()); ttsReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED; } else ttsReady = false; });
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(20), dp(16), dp(20), dp(18));
         pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); if ("nyumbani".equals(currentTheme)) showNyumbaniBackground();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
-        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home");
+        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home"); handleVoiceShortcutIntent();
     }
+
+    // Home-screen shortcut "Talk to IPA" (see res/xml/shortcuts.xml). It opens
+    // Ask and starts listening. It is not a wake word: nothing listens until
+    // Ian taps the shortcut, and the mic permission + IPA level still apply.
+    private void handleVoiceShortcutIntent() {
+        Intent intent = getIntent();
+        if (intent != null && ACTION_TALK_TO_IPA.equals(intent.getAction())) { setIntent(new Intent(Intent.ACTION_MAIN)); showPage("Ask"); toggleContinuousVoice(); }
+    }
+
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleVoiceShortcutIntent(); }
+
+    // Home "Start listening": open Ask and start continuous voice in one tap.
+    private void startListeningFromHome() { showPage("Ask"); toggleContinuousVoice(); }
 
     private View navigation() {
         navigationBar = new LinearLayout(this); navigationBar.setGravity(Gravity.CENTER); navigationBar.setPadding(dp(5), dp(5), dp(5), dp(5)); navigationBar.setBackground(background(SURFACE, 22)); navigationBar.setElevation(dp(9));
@@ -211,6 +227,9 @@ public final class MainActivity extends Activity {
 
     private void showPage(String page) {
         if ("Workspace".equals(page)) { showWorkspace(); return; }
+        // Continuous voice belongs to the Ask screen. Leaving Ask stops it, so
+        // the mic never keeps listening on another screen.
+        if (!"Ask".equals(page) && continuousListening) stopContinuousVoice();
         if (workspaceView != null) workspaceView.setVisibility(View.GONE);
         pageScroll.setVisibility(View.VISIBLE);
         currentPage = page; content.removeAllViews();
@@ -225,6 +244,7 @@ public final class MainActivity extends Activity {
             case "Permissions": showPermissions(); break;
             case "Test": showHardwareTests(); break;
             case "History": showHistory(); break;
+            case "Voice": showVoice(); break;
             case "Models": showModelPicker(); break;
             case "Settings": showSettings(); break;
             default: showHome(); break;
@@ -234,6 +254,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showWorkspace() {
+        if (continuousListening) stopContinuousVoice();
         currentPage = "Workspace"; updateNavigationSelection(currentPage); pageScroll.setVisibility(View.GONE);
         if (workspaceView == null) {
             workspaceView = new WebView(this);
@@ -291,6 +312,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams memoryAction = new LinearLayout.LayoutParams(0, -2, 1); memoryAction.setMargins(0, 0, dp(6), dp(10)); workspaceActions.addView(openMemory, memoryAction); LinearLayout.LayoutParams tasksAction = new LinearLayout.LayoutParams(0, -2, 1); tasksAction.setMargins(dp(6), 0, 0, dp(10)); workspaceActions.addView(openTasks, tasksAction); content.addView(workspaceActions, match());
         LinearLayout quickActions = new LinearLayout(this); quickActions.setGravity(Gravity.CENTER); Button ask = button("Ask IPA"); ask.setOnClickListener(v -> showPage("Ask")); Button camera = button("Camera"); camera.setOnClickListener(v -> chooseCamera());
         LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(0, -2, 1); action.setMargins(0, 0, dp(6), dp(10)); quickActions.addView(ask, action); LinearLayout.LayoutParams cameraAction = new LinearLayout.LayoutParams(0, -2, 1); cameraAction.setMargins(dp(6), 0, 0, dp(10)); quickActions.addView(camera, cameraAction); content.addView(quickActions, match());
+        Button startListening = button("Start listening"); startListening.setOnClickListener(v -> startListeningFromHome()); content.addView(startListening, match());
         String savedPhoto = preferences.getString("lastPhoto", "");
         if (!savedPhoto.isEmpty()) {
             File photo = new File(savedPhoto);
@@ -369,6 +391,21 @@ public final class MainActivity extends Activity {
     private boolean saveRecord(String kind, String title, String body) {
         try { store.add(kind, title, body); return true; }
         catch (Exception error) { toast("This could not be saved on this phone."); return false; }
+    }
+
+    // Phase 4: Voice settings — one simple screen. Voice input, continuous
+    // voice and spoken replies all live here, plus the honest wake-word status.
+    private void showVoice() {
+        title("Voice", "Talk to IPA. Nothing listens until you tap.");
+        card("Voice input", "Tap Voice on the Ask screen, speak, and your words appear as text. Tap Send to ask. If the phone's speech service needs the internet, IPA says so — it never fails silently.");
+        card("Continuous voice", "Tap Continuous and keep talking. IPA answers out loud and listens again. Tap Continuous again to stop. Leaving the Ask screen stops it too.");
+        card("Spoken replies", "Every IPA reply has a Speak answer button. " + (ttsReady ? "Speech output is ready on this phone." : "Speech output is not ready on this phone yet. Check Android's text-to-speech settings."));
+        boolean micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        card("Microphone", "Android: " + (micGranted ? "Allowed." : "Not allowed yet.") + "\nIPA level: " + (ipaAllows("vision.status.read") ? "Interactive or higher — voice is allowed." : "See only — voice needs the Interactive level.") + "\nIf either one says no, voice stays off and typing still works.");
+        if (!micGranted) { Button askMic = button("Allow microphone"); askMic.setOnClickListener(v -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION)); content.addView(askMic, match()); }
+        Button startListening = button("Start listening"); startListening.setOnClickListener(v -> startListeningFromHome()); content.addView(startListening, match());
+        Button speaker = button("Test speaker"); speaker.setOnClickListener(v -> speakOut("IPA speaker test. If you hear this, audio is working.", "ipa-speaker-test")); content.addView(speaker, match());
+        card("Wake word — not ready yet", "IPA does not listen in the background. Saying \"Hey IPA\" out loud does nothing today — there is no wake-word spotter in the app yet. The next step is a small on-device spotter (Porcupine): it runs on the phone with no cloud, but it needs a free personal account, a trained \"Hey IPA\" model, and a battery and false-alarm test on this phone first. Until then, use the home-screen shortcut \"Talk to IPA\" or Start listening above — one tap, no always-on mic.");
     }
 
     private void showMemory() {
@@ -575,7 +612,7 @@ public final class MainActivity extends Activity {
         LinearLayout cameraButtons = new LinearLayout(this); cameraButtons.setGravity(Gravity.CENTER); Button back = button("Test back camera"); Button front = button("Test front camera"); cameraButtons.addView(back, new LinearLayout.LayoutParams(0, -2, 1)); cameraButtons.addView(front, new LinearLayout.LayoutParams(0, -2, 1)); content.addView(cameraButtons, match());
         back.setOnClickListener(v -> openCamera(false)); front.setOnClickListener(v -> openCamera(true));
         Button microphone = button("Test microphone with voice typing"); microphone.setOnClickListener(v -> startVoice()); content.addView(microphone, match());
-        Button speaker = button("Test speaker"); speaker.setOnClickListener(v -> { if (textToSpeech == null) toast("Speech output is not ready."); else textToSpeech.speak("IPA speaker test. If you hear this, audio is working.", TextToSpeech.QUEUE_FLUSH, null, "ipa-speaker-test"); }); content.addView(speaker, match());
+        Button speaker = button("Test speaker"); speaker.setOnClickListener(v -> speakOut("IPA speaker test. If you hear this, audio is working.", "ipa-speaker-test")); content.addView(speaker, match());
         BluetoothAdapter adapter = null; try { BluetoothManager manager = getSystemService(BluetoothManager.class); if (manager != null) adapter = manager.getAdapter(); } catch (Exception ignored) { }
         String bluetoothStatus; try { bluetoothStatus = adapter == null ? "No Bluetooth adapter reported." : adapter.isEnabled() ? "Bluetooth is on." : "Bluetooth is off."; } catch (SecurityException denied) { bluetoothStatus = "Android Bluetooth access has not been granted to IPA."; }
         card("Bluetooth", bluetoothStatus);
@@ -587,6 +624,7 @@ public final class MainActivity extends Activity {
     private void showSettings() {
         title("Settings", "Models and phone settings.");
         Button chooseModel = button("Choose a model"); chooseModel.setOnClickListener(v -> showPage("Models")); content.addView(chooseModel, match());
+        Button voiceSettings = button("Voice settings"); voiceSettings.setOnClickListener(v -> showPage("Voice")); content.addView(voiceSettings, match());
         TextView themeLabel = body("Appearance", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
         Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass", "Nyumbani \u00b7 Safari"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled", "nyumbani").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled", "nyumbani"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
         Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API", "OpenRouter API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini", "openrouter"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
@@ -755,9 +793,22 @@ public final class MainActivity extends Activity {
     private String encryptSecret(String value) throws Exception { Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, secretKey()); byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)); ByteBuffer bytes = ByteBuffer.allocate(cipher.getIV().length + encrypted.length).put(cipher.getIV()).put(encrypted); return Base64.encodeToString(bytes.array(), Base64.NO_WRAP); }
     private String decryptSecret(String value) throws Exception { if (value == null || value.isBlank()) return ""; byte[] bytes = Base64.decode(value, Base64.NO_WRAP); ByteBuffer buffer = ByteBuffer.wrap(bytes); byte[] iv = new byte[12]; buffer.get(iv); byte[] encrypted = new byte[buffer.remaining()]; buffer.get(encrypted); Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, iv)); return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8); }
 
+    // One voice helper for every spoken reply: a clear message when speech
+    // output is not ready, instead of failing silently.
+    private void speakOut(String text, String utteranceId) {
+        if (textToSpeech == null || !ttsReady) { toast("Speech output is not ready on this phone. Check Android's text-to-speech settings."); return; }
+        textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+    }
+
     private void startVoice() {
         if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "voice input", this::startVoice); return; }
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("No speech recognition service is available on this phone."); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION); return; }
+        launchVoiceInput();
+    }
+
+    private void launchVoiceInput() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-KE"); intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         try { startActivityForResult(intent, VOICE_REQUEST); } catch (Exception e) { toast("No speech recognition service is available on this phone."); }
     }
 
@@ -781,7 +832,16 @@ public final class MainActivity extends Activity {
                 public void onRmsChanged(float rmsdB) { }
                 public void onBufferReceived(byte[] buffer) { }
                 public void onEndOfSpeech() { avatar("Thinking"); }
-                public void onError(int error) { if (!continuousListening) return; if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { restartContinuousVoice(); return; } if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { stopContinuousVoice(); toast("Microphone permission is needed for continuous voice. Allow it in Android settings."); return; } stopContinuousVoice(); toast("Voice input stopped. Tap Continuous to try again."); }
+                public void onError(int error) { if (!continuousListening) return; if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { restartContinuousVoice(); return; } if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { stopContinuousVoice(); toast("Microphone permission is needed for continuous voice. Allow it in Android settings."); return; } stopContinuousVoice(); toast(voiceErrorMessage(error)); }
+
+    // Simple-English voice errors: say what happened and what to do, in one line.
+    private String voiceErrorMessage(int error) {
+        if (error == SpeechRecognizer.ERROR_NETWORK) return "Voice needs internet right now. Check the connection, or type instead.";
+        if (error == SpeechRecognizer.ERROR_SERVER) return "The voice service did not answer. Try again in a bit.";
+        if (error == SpeechRecognizer.ERROR_AUDIO) return "The microphone could not be heard. Try again.";
+        if (error == SpeechRecognizer.ERROR_CLIENT) return "Voice input stopped. Tap Continuous to try again.";
+        return "Voice input stopped. Tap Continuous to try again.";
+    }
                 public void onResults(Bundle results) { ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (matches != null && !matches.isEmpty()) { EditText input = findInput(); if (input != null) input.setText(matches.get(0)); if (continuousListening) { continuousProcessing = true; if (continuousRecognizer != null) { try { continuousRecognizer.destroy(); } catch (Exception ignored) { } continuousRecognizer = null; } new Handler(Looper.getMainLooper()).postDelayed(() -> { if (continuousListening && askSendButton != null) askSendButton.performClick(); }, 120); return; } } if (continuousListening) restartContinuousVoice(); }
                 public void onPartialResults(Bundle results) { ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (matches != null && !matches.isEmpty()) { EditText input = findInput(); if (input != null) input.setText(matches.get(0)); } }
                 public void onEvent(int eventType, Bundle params) { }
@@ -805,7 +865,7 @@ public final class MainActivity extends Activity {
     }
 
     private void speakContinuousReply(String answer, boolean resume) {
-        if (textToSpeech == null) { continuousProcessing = false; if (resume) restartContinuousVoice(); else stopContinuousVoice(); return; }
+        if (textToSpeech == null || !ttsReady) { continuousProcessing = false; toast("Speech output is not ready, so the reply was not spoken. It is in the chat above."); if (resume) restartContinuousVoice(); else stopContinuousVoice(); return; }
         if (!resume) { stopContinuousVoice(); toast("Cloud reply complete. Approve the next message before sending it."); return; }
         textToSpeech.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
             @Override public void onStart(String id) { runOnUiThread(() -> avatar("Speaking")); }
@@ -886,7 +946,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == VOICE_REQUEST && resultCode == RESULT_OK && data != null) { ArrayList<String> spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS); if (spoken != null && !spoken.isEmpty()) { showPage("Ask"); EditText input = findInput(); if (input != null) input.setText(spoken.get(0)); } }
+        if (requestCode == VOICE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) { ArrayList<String> spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS); if (spoken != null && !spoken.isEmpty()) { showPage("Ask"); EditText input = findInput(); if (input != null) input.setText(spoken.get(0)); return; } toast("IPA did not hear anything. Try again, or type instead."); }
+            else if (resultCode == RESULT_CANCELED) toast("Voice input closed. Nothing was typed.");
+            else toast("IPA did not hear anything. Try again, or type instead.");
+        }
         if (requestCode == CAMERA_REQUEST) {
             if (resultCode == RESULT_OK && pendingPhotoFile != null) {
                 if (!pendingPhotoFile.isFile() || pendingPhotoFile.length() == 0) saveCameraThumbnail(data);
@@ -935,7 +999,7 @@ public final class MainActivity extends Activity {
     }
     private void addChatView(LinearLayout transcript, String who, String value) {
         TextView line = body(who + "\n" + value, who.equals("IPA") ? MINT : TEXT); line.setPadding(dp(12), dp(10), dp(12), dp(10)); line.setBackground(background(SURFACE, 18)); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(8); transcript.addView(line, p);
-        if (who.equals("IPA")) { avatar("Success"); Button speak = button("Speak answer"); speak.setOnClickListener(v -> { if (textToSpeech == null) toast("Speech output is not ready."); else textToSpeech.speak(value, TextToSpeech.QUEUE_FLUSH, null, "ipa-answer"); }); transcript.addView(speak, match()); }
+        if (who.equals("IPA")) { avatar("Success"); Button speak = button("Speak answer"); speak.setOnClickListener(v -> speakOut(value, "ipa-answer")); transcript.addView(speak, match()); }
         if (pageScroll != null) pageScroll.post(() -> pageScroll.fullScroll(View.FOCUS_DOWN));
     }
     private void title(String value, String subtitle) {
@@ -964,7 +1028,7 @@ public final class MainActivity extends Activity {
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) { if ("Voice".equals(currentPage)) showPage("Voice"); else launchVoiceInput(); } else toast("Microphone permission was not granted. Voice stays off \u2014 typing still works."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
     @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
