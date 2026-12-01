@@ -256,7 +256,7 @@ body.theme-nyumbani .main-area, body.theme-nyumbani .topbar, body.theme-nyumbani
 /* Kenya flag overlay: top quarter of the screen, almost see-through
    (opacity .25), waving forever. Shown on every theme until the toggle
    in Settings turns it off. It never blocks clicks. */
-#kenya-flag { position: fixed; top: 0; left: 0; right: 0; height: 25vh; z-index: 0; opacity: .25; pointer-events: none; overflow: hidden; }
+#kenya-flag { position: fixed; top: 0; left: 0; right: 0; height: 25vh; z-index: 0; opacity: 1; pointer-events: none; overflow: hidden; }
 #kenya-flag svg { display: block; width: 100%; height: 100%; }
 #kenya-flag .flag-wave { transform-origin: left center; animation: kenya-flag-wave 1.8s ease-in-out infinite alternate; }
 @keyframes kenya-flag-wave { from { transform: skewY(-1.2deg) scaleX(1.01); } to { transform: skewY(1.2deg) scaleX(1); } }
