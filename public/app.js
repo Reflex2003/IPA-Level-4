@@ -1309,14 +1309,27 @@ $$('.bottom-nav-item').forEach((button) => button.addEventListener('click', () =
 $$('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
 window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'dashboard'));
 function applyTheme(theme) {
-  const supported = new Set(['forest', 'arctic', 'graphite', 'amoled']);
+  const supported = new Set(['forest', 'arctic', 'graphite', 'amoled', 'nyumbani']);
   theme = supported.has(theme) ? theme : 'forest';
-  document.body.classList.remove('theme-arctic', 'theme-graphite', 'theme-amoled');
+  document.body.classList.remove('theme-arctic', 'theme-graphite', 'theme-amoled', 'theme-nyumbani');
   if (theme !== 'forest') document.body.classList.add(`theme-${theme}`);
   localStorage.setItem('ipa-theme', theme);
 }
 const savedTheme = localStorage.getItem('ipa-theme') || 'forest';
 applyTheme(savedTheme);
+
+// Kenya flag: waving, almost see-through, top quarter of the screen.
+// One toggle, works on every theme, saved in this browser. Default: on.
+const FLAG_KEY = 'ipa-kenya-flag';
+let kenyaFlagOn = localStorage.getItem(FLAG_KEY) !== 'off';
+function applyKenyaFlag() {
+  document.body.classList.toggle('kenya-flag-off', !kenyaFlagOn);
+  const toggle = $('#kenya-flag-toggle');
+  if (toggle) toggle.textContent = kenyaFlagOn ? 'Kenya flag: On' : 'Kenya flag: Off';
+  localStorage.setItem(FLAG_KEY, kenyaFlagOn ? 'on' : 'off');
+}
+applyKenyaFlag();
+$('#kenya-flag-toggle').addEventListener('click', () => { kenyaFlagOn = !kenyaFlagOn; applyKenyaFlag(); });
 
 // Device context detection
 (function detectDeviceContext() {

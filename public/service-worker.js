@@ -10,6 +10,7 @@ const APP_SHELL = [
   '/manifest.webmanifest',
   '/icon.svg',
   '/ipa-avatar.png',
+  '/nyumbani-savannah.jpg',
   '/ipa-icon-192.png',
   '/ipa-icon-512.png',
 ];
