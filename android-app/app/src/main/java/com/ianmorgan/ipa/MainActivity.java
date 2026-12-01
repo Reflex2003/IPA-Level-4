@@ -1823,7 +1823,7 @@ public final class MainActivity extends Activity {
     // Ian's face. The animated video (res/raw/ipa_face_avatar.mp4) plays on
     // Home/Ask when the face is chosen; the still picture is the fallback.
     // Tapping the avatar opens Ian's CV site in the browser.
-    private static final String CV_URL = "https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY";
+    private static final String CV_URL = "https://reflex2003.github.io/";
     private void openCvSite() { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(CV_URL))); preferences.edit().putBoolean("cvHintSeen", true).apply(); } catch (Exception error) { toast("The CV site could not be opened."); } }
     private void makeAvatarOpenCv(android.view.View portrait) { if (portrait == null) return; portrait.setClickable(true); portrait.setOnClickListener(v -> openCvSite()); portrait.setOnLongClickListener(v -> { avatarLongPressMenu(); return true; }); }
 
@@ -2299,7 +2299,96 @@ public final class MainActivity extends Activity {
         // bottom edges, lightest in the middle so the savannah still shows.
        paint.setShader(new LinearGradient(0, 0, 0, h, new int[]{Color.argb(110, 20, 10, 5), Color.argb(40, 20, 10, 5), Color.argb(120, 20, 10, 5)}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, paint); paint.setShader(null);
-    } private void drawWavingFlag(Canvas canvas, float w, float h) { float flagH = h * 0.25f; int alpha = (int) (FLAG_ALPHA * 255); int[] stripes = {Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)}; float[] heights = {0.30f, 0.05f, 0.30f, 0.05f, 0.30f}; float top = 0; for (int s = 0; s < stripes.length; s++) { float sh = flagH * heights[s]; Path path = new Path(); int steps = 24; for (int i = 0; i <= steps; i++) { float x = w * i / steps; float y = top + waveOffset(x, w); if (i == 0) path.moveTo(x, y); else path.lineTo(x, y); } for (int i = steps; i >= 0; i--) { float x = w * i / steps; path.lineTo(x, top + sh + waveOffset(x, w)); } path.close(); paint.setShader(null); paint.setColor(stripes[s]); paint.setAlpha(alpha); canvas.drawPath(path, paint); top += sh; } drawCrossedSpears(canvas, w, flagH, alpha); paint.setAlpha(255); } private void drawCrossedSpears(Canvas canvas, float w, float flagH, int alpha) { // Crossed white spears, like the real Kenya flag: two long, thin white spears crossed diagonally behind where the shield sits, spearheads pointing up and out. No shield is drawn (Ian asked for it removed). The spear points follow the same wave as the stripes, so the spears wave with the flag. float cx = w * 0.5f; float cy = flagH * 0.5f; float topY = flagH * 0.08f; float botY = flagH * 0.92f; float dx = flagH * 0.22f; drawSpear(canvas, w, alpha, cx - dx, topY, cx + dx, botY, flagH); drawSpear(canvas, w, alpha, cx + dx, topY, cx - dx, botY, flagH); } private void drawSpear(Canvas canvas, float w, int alpha, float x1, float y1, float x2, float y2, float flagH) { paint.setShader(null); paint.setColor(Color.WHITE); paint.setAlpha(alpha); paint.setStyle(Paint.Style.STROKE); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(flagH * 0.018f); Path shaft = new Path(); int steps = 16; for (int i = 0; i <= steps; i++) { float t = (float) i / steps; float x = x1 + (x2 - x1) * t; float y = y1 + (y2 - y1) * t + waveOffset(x, w); if (i == 0) shaft.moveTo(x, y); else shaft.lineTo(x, y); } canvas.drawPath(shaft, paint); float len = (float) Math.hypot(x2 - x1, y2 - y1); float ux = (x1 - x2) / len; float uy = (y1 - y2) / len; float headLen = flagH * 0.14f; float halfW = flagH * 0.035f; float tipX = x1 + ux * headLen; float tipY = y1 + uy * headLen + waveOffset(tipX, w); float px = -uy; float py = ux; Path head = new Path(); head.moveTo(tipX, tipY); head.lineTo(x1 + px * halfW, y1 + py * halfW + waveOffset(x1 + px * halfW, w)); head.lineTo(x1 - px * halfW, y1 - py * halfW + waveOffset(x1 - px * halfW, w)); head.close(); paint.setStyle(Paint.Style.FILL); canvas.drawPath(head, paint); paint.setStyle(Paint.Style.FILL); } private float waveOffset(float x, float w) { return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f); } private float h() { return getHeight(); } }
+    }
+    private void drawWavingFlag(Canvas canvas, float w, float h) {
+        float flagH = h * 0.25f;
+        int alpha = (int) (FLAG_ALPHA * 255);
+        int[] stripes = {
+            Color.BLACK, Color.WHITE, Color.rgb(187, 10, 19), Color.WHITE, Color.rgb(0, 102, 51)
+        };
+        float[] heights = {
+            0.30f, 0.05f, 0.30f, 0.05f, 0.30f
+        };
+        float top = 0;
+        for (int s = 0; s < stripes.length; s++) {
+            float sh = flagH * heights[s];
+            Path path = new Path();
+            int steps = 24;
+            for (int i = 0; i <= steps; i++) {
+                float x = w * i / steps;
+                float y = top + waveOffset(x, w);
+                if (i == 0) path.moveTo(x, y);
+                else path.lineTo(x, y);
+            }
+            for (int i = steps; i >= 0; i--) {
+                float x = w * i / steps;
+                path.lineTo(x, top + sh + waveOffset(x, w));
+            }
+            path.close();
+            paint.setShader(null);
+            paint.setColor(stripes[s]);
+            paint.setAlpha(alpha);
+            canvas.drawPath(path, paint);
+            top += sh;
+        }
+        drawCrossedSpears(canvas, w, flagH, alpha);
+        paint.setAlpha(255);
+    }
+    // Crossed white spears, like the real Kenya flag: two long, thin white spears
+    // crossed diagonally behind where the shield sits, spearheads pointing up and out.
+    // No shield is drawn (Ian asked for it removed). The spear points follow the
+    // same wave as the stripes, so the spears wave with the flag.
+    private void drawCrossedSpears(Canvas canvas, float w, float flagH, int alpha) {
+        float cx = w * 0.5f;
+        float cy = flagH * 0.5f;
+        float topY = flagH * 0.08f;
+        float botY = flagH * 0.92f;
+        float dx = flagH * 0.22f;
+        drawSpear(canvas, w, alpha, cx - dx, topY, cx + dx, botY, flagH);
+        drawSpear(canvas, w, alpha, cx + dx, topY, cx - dx, botY, flagH);
+    }
+    private void drawSpear(Canvas canvas, float w, int alpha, float x1, float y1, float x2, float y2, float flagH) {
+        paint.setShader(null);
+        paint.setColor(Color.WHITE);
+        paint.setAlpha(alpha);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(flagH * 0.018f);
+        Path shaft = new Path();
+        int steps = 16;
+        for (int i = 0; i <= steps; i++) {
+            float t = (float) i / steps;
+            float x = x1 + (x2 - x1) * t;
+            float y = y1 + (y2 - y1) * t + waveOffset(x, w);
+            if (i == 0) shaft.moveTo(x, y);
+            else shaft.lineTo(x, y);
+        }
+        canvas.drawPath(shaft, paint);
+        float len = (float) Math.hypot(x2 - x1, y2 - y1);
+        float ux = (x1 - x2) / len;
+        float uy = (y1 - y2) / len;
+        float headLen = flagH * 0.14f;
+        float halfW = flagH * 0.035f;
+        float tipX = x1 + ux * headLen;
+        float tipY = y1 + uy * headLen + waveOffset(tipX, w);
+        float px = -uy;
+        float py = ux;
+        Path head = new Path();
+        head.moveTo(tipX, tipY);
+        head.lineTo(x1 + px * halfW, y1 + py * halfW + waveOffset(x1 + px * halfW, w));
+        head.lineTo(x1 - px * halfW, y1 - py * halfW + waveOffset(x1 - px * halfW, w));
+        head.close();
+        paint.setStyle(Paint.Style.FILL);
+        canvas.drawPath(head, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+    private float waveOffset(float x, float w) {
+        return (float) (Math.sin(x / w * Math.PI * 3 + wavePhase) * h() * 0.012f);
+    }
+    private float h() {
+        return getHeight();
+    }
+    }
     private LinearLayout.LayoutParams match() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     // Responsive fit: TECNO Spark 50 4G and Galaxy A03 Core are both ~360-480dp

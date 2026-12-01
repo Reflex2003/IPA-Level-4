@@ -1318,7 +1318,7 @@ function shapeMouth(text) {
 function resetMouth() { $$('.mouth').forEach((mouth) => { mouth.className = 'mouth'; }); }
 $('#ipa-avatar-video')?.addEventListener('error', () => { const video = $('#ipa-avatar-video'); const still = $('#ipa-avatar-still'); if (video && still && avatarStyle() !== 'beaver') { video.hidden = true; still.hidden = false; } });
 // Tap the avatar to open Ian's CV site in a new tab.
-const CV_URL = 'https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY';
+const CV_URL = 'https://reflex2003.github.io/';
 const cvAvatar = $('#ipa-avatar');
 if (cvAvatar) {
   cvAvatar.style.cursor = 'pointer';
