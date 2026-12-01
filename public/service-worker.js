@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ipa-shell-v19';
+const CACHE_NAME = 'ipa-shell-v20';
 const APP_SHELL = [
   '/',
   '/offline.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   '/model-manager.js',
   '/model-chat.js',
   '/app.js',
+  '/ipa-batch4.js',
   '/manifest.webmanifest',
   '/icon.svg',
   '/ipa-avatar.png',
