@@ -1314,6 +1314,26 @@ function shapeMouth(text) {
 }
 function resetMouth() { $$('.mouth').forEach((mouth) => { mouth.className = 'mouth'; }); }
 $('#ipa-avatar-video')?.addEventListener('error', () => { const video = $('#ipa-avatar-video'); const still = $('#ipa-avatar-still'); if (video && still && avatarStyle() !== 'beaver') { video.hidden = true; still.hidden = false; } });
+// Tap the avatar to open Ian's CV site in a new tab.
+const CV_URL = 'https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY';
+const cvAvatar = $('#ipa-avatar');
+if (cvAvatar) {
+  cvAvatar.style.cursor = 'pointer';
+  cvAvatar.removeAttribute('aria-hidden');
+  cvAvatar.setAttribute('role', 'link');
+  cvAvatar.setAttribute('tabindex', '0');
+  cvAvatar.setAttribute('title', 'Tap my face to see my CV');
+  cvAvatar.setAttribute('aria-label', 'Open Ian Morgan Mwende CV site in a new tab');
+  const openCvSite = () => { try { localStorage.setItem('ipa-cv-hint-seen', '1'); } catch { /* hint stays; opening still works */ } document.getElementById('ipa-cv-hint')?.remove(); window.open(CV_URL, '_blank', 'noopener'); };
+  cvAvatar.addEventListener('click', openCvSite);
+  cvAvatar.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openCvSite(); } });
+  // Small hint under the avatar, shown until Ian taps it once.
+  if (!localStorage.getItem('ipa-cv-hint-seen')) {
+    const hint = document.createElement('p');
+    hint.id = 'ipa-cv-hint'; hint.className = 'avatar-cv-hint'; hint.textContent = 'Tap my face to see my CV';
+    cvAvatar.insertAdjacentElement('afterend', hint);
+  }
+}
 $('#speak-avatar').addEventListener('click', () => {
   if (!('speechSynthesis' in window)) { $('#speech-status').textContent = 'Speech synthesis is unavailable in this browser.'; return; }
   window.speechSynthesis.cancel();

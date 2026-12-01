@@ -115,3 +115,14 @@ test('appearance: photo backgrounds per theme, big text, per-screen accents, liv
   // 24. Reduced motion is respected.
   assert.match(styles, /prefers-reduced-motion/);
 });
+
+test('tapping the avatar opens Ian\'s CV site in a new tab', async () => {
+  const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
+  const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
+  const cv = 'https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY';
+  assert.ok(app.includes(`const CV_URL = '${cv}'`), 'CV URL must be the shared site link');
+  assert.ok(app.includes("window.open(CV_URL, '_blank', 'noopener')"), 'avatar must open the CV in a new tab');
+  assert.ok(app.includes('Tap my face to see my CV'), 'avatar must carry the CV hint');
+  assert.ok(app.includes('ipa-cv-hint'), 'CV hint element must exist');
+  assert.match(styles, /\.avatar-cv-hint/);
+});

@@ -1423,6 +1423,10 @@ public final class MainActivity extends Activity {
     // Face avatar (Ian's own face, from his photo) or the beaver. Default is
     // Ian's face. The animated video (res/raw/ipa_face_avatar.mp4) plays on
     // Home/Ask when the face is chosen; the still picture is the fallback.
+    // Tapping the avatar opens Ian's CV site in the browser.
+    private static final String CV_URL = "https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY";
+    private void openCvSite() { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(CV_URL))); preferences.edit().putBoolean("cvHintSeen", true).apply(); } catch (Exception error) { toast("The CV site could not be opened."); } }
+    private void makeAvatarOpenCv(android.view.View portrait) { if (portrait == null) return; portrait.setClickable(true); portrait.setOnClickListener(v -> openCvSite()); }
     private int avatarDrawable() { return "beaver".equals(preferences.getString("avatarStyle", "face")) ? R.drawable.ipa_avatar : R.drawable.ipa_face_avatar; }
     private boolean avatarIsFace() { return !"beaver".equals(preferences.getString("avatarStyle", "face")); }
     private void avatar(String state) {
@@ -1762,13 +1766,17 @@ public final class MainActivity extends Activity {
                 android.widget.VideoView video = new android.widget.VideoView(this); video.setTag("ipa-avatar-image"); video.setBackground(background(Color.BLACK, 16)); video.setClipToOutline(true);
                 video.setVideoURI(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ipa_face_avatar));
                 video.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0f, 0f); video.start(); });
-                video.setOnErrorListener((mp, what, extra) -> { video.setVisibility(android.view.View.GONE); ImageView still = new ImageView(this); still.setImageResource(R.drawable.ipa_face_avatar); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); identity.addView(still, 0, imageParams); return true; });
+                video.setOnErrorListener((mp, what, extra) -> { video.setVisibility(android.view.View.GONE); ImageView still = new ImageView(this); still.setTag("ipa-avatar-image"); still.setImageResource(R.drawable.ipa_face_avatar); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); makeAvatarOpenCv(still); identity.addView(still, 0, imageParams); return true; });
                 portrait = video; identity.addView(portrait, imageParams);
             } else {
                 ImageView still = new ImageView(this); still.setTag("ipa-avatar-image"); still.setImageResource(avatarDrawable()); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); portrait = still; identity.addView(portrait, imageParams);
             }
+            makeAvatarOpenCv(portrait);
+            identity.setOnClickListener(v -> openCvSite());
             TextView status = body("IPA · Idle", MINT); status.setTag("ipa-avatar-state"); status.setTypeface(Typeface.DEFAULT, Typeface.BOLD); status.setTextSize(15); status.setSingleLine(false); identity.addView(status);
             content.addView(identity, match());
+            // Small hint under the avatar, shown until Ian taps it once.
+            if (!preferences.getBoolean("cvHintSeen", false)) { TextView cvHint = body("Tap my face to see my CV", MUTED); cvHint.setTextSize(12); cvHint.setPadding(dp(10), dp(2), dp(10), dp(6)); content.addView(cvHint); }
             startAvatarIdle(portrait);
         }
     }

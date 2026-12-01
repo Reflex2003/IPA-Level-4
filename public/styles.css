@@ -76,7 +76,8 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .mouth--wide { width: 25px; height: 12px; border-radius: 45% 45% 55% 55%; }
 .mouth--round { width: 13px; height: 16px; border-radius: 50%; }
 /* Avatar expression system */
-#ipa-avatar { transition: transform .3s ease; }
+#ipa-avatar { transition: transform .3s ease; cursor: pointer; }
+.avatar-cv-hint { font-size: 12px; color: #9aa7a1; text-align: center; margin: 2px 0 0; }
 #ipa-avatar .eyebrow { position: absolute; top: 22px; width: 16px; height: 3px; background: #0c4b3c; border-radius: 2px; transition: transform .25s ease, top .25s ease; }
 #ipa-avatar .eyebrow-left { left: 18px; }
 #ipa-avatar .eyebrow-right { right: 18px; }
