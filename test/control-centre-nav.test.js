@@ -79,3 +79,39 @@ test('sign-in form accepts the configured eight-digit Project Zero PIN without d
   assert.match(html, /id="login-pin"[^>]*minlength="8"/);
   assert.doesNotMatch(html, /88888888/);
 });
+
+test('appearance: photo backgrounds per theme, big text, per-screen accents, living avatar and phone-style bottom bar', async () => {
+  const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
+  const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
+  const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
+
+  // 19. Every theme except AMOLED has its own real photo background.
+  for (const photo of ['theme-forest.jpg', 'theme-arctic.jpg', 'theme-graphite.jpg', 'nyumbani-savannah.jpg']) {
+    assert.ok(styles.includes(photo), `missing theme photo: ${photo}`);
+  }
+  assert.ok(!styles.includes('theme-amoled.jpg'), 'AMOLED must stay plain dark, no photo');
+  // 27. Kenya touch on every theme, not only Nyumbani.
+  assert.ok(html.includes('class="kenya-strip"'), 'missing kenya strip');
+  assert.match(styles, /\.kenya-strip/);
+  // 21. Big text mode toggle in Settings, saved in the browser.
+  assert.ok(html.includes('id="big-text-toggle"'), 'missing big text toggle');
+  assert.match(app, /ipa-big-text/);
+  assert.match(styles, /body\.big-text/);
+  // 23. Per-screen accent colours, set when navigating.
+  assert.match(app, /dataset\.screen/);
+  assert.match(styles, /body\[data-screen="chat"\]/);
+  assert.match(styles, /body\[data-screen="memory"\]/);
+  assert.match(styles, /body\[data-screen="tasks"\]/);
+  // 18. Living avatar: idle blink and gentle bob.
+  assert.match(styles, /avatar-blink/);
+  assert.match(styles, /avatar-bob/);
+  // 22 + 26. Phone bottom bar mirrors the phone app: Home, Ask (centre,
+  // featured gold), Memory, Tasks, Settings.
+  for (const view of ['dashboard', 'chat', 'memory', 'tasks', 'settings']) {
+    assert.match(html, new RegExp(`bottom-nav-item[^"]*" data-view="${view}"`), `missing bottom nav item: ${view}`);
+  }
+  assert.ok(html.includes('bottom-nav-item--ask'), 'Ask must be the featured centre item');
+  assert.match(styles, /\.bottom-nav-item--ask/);
+  // 24. Reduced motion is respected.
+  assert.match(styles, /prefers-reduced-motion/);
+});

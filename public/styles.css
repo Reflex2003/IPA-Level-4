@@ -401,6 +401,12 @@ body.nav-compact .nav-category > summary { display: none; }
 .brand-mark--image img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .avatar--hero { border-radius: 30%; overflow: visible; background: #020403; box-shadow: 0 14px 34px #0008, 0 0 28px #4ad98422; }
 .avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; border: 1px solid #7ac79770; border-radius: 30%; transition: transform .35s ease, filter .35s ease; }
+.avatar-video { display: block; width: 100%; height: 100%; object-fit: cover; border: 1px solid #7ac79770; border-radius: 30%; }
+#ipa-avatar.avatar--neutral .avatar-video { animation: ipa-video-idle 4.2s ease-in-out infinite; }
+@keyframes ipa-video-idle { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.96); } 98% { transform: scaleY(1); } }
+#ipa-avatar.avatar--thinking .avatar-video { animation: ipa-image-thinking 1.5s ease-in-out infinite; }
+#ipa-avatar.avatar--speaking .avatar-video { filter: drop-shadow(0 0 12px #76f28b88); transform: scale(1.025); }
+#ipa-avatar.avatar--listening .avatar-video { filter: drop-shadow(0 0 14px #60ecb4aa); }
 .avatar--hero .avatar-ring { inset: -9px; border-radius: 35%; border-color: #62db8666; }
 #ipa-avatar.avatar--thinking .avatar-image { animation: ipa-image-thinking 1.5s ease-in-out infinite; }
 #ipa-avatar.avatar--speaking .avatar-image { filter: drop-shadow(0 0 12px #76f28b88); transform: scale(1.025); }
@@ -408,3 +414,61 @@ body.nav-compact .nav-category > summary { display: none; }
 #ipa-avatar.avatar--concerned .avatar-ring { border-color: #f2a65b; box-shadow: 0 0 18px #f2a65b44; }
 @keyframes ipa-image-thinking { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px) scale(1.015); } }
 @media (max-width: 600px) { .avatar--hero { width: 82px; height: 82px; margin: 0 0 0 12px; transform: none; } }
+
+/* ---- Batch 3: appearance (items 18-27) ---- */
+/* 19. Photo background for every theme (AMOLED stays plain dark to save battery).
+   Each photo has a dark scrim so text stays readable; if a photo is missing
+   the theme colour underneath still shows. */
+body.theme-forest { background: linear-gradient(rgba(7, 29, 25, .62), rgba(7, 29, 25, .72)), url('/theme-forest.jpg') center / cover fixed, #071d19; }
+body.theme-arctic { background: linear-gradient(rgba(238, 244, 248, .55), rgba(238, 244, 248, .68)), url('/theme-arctic.jpg') center / cover fixed, #eef4f8; }
+body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26, 28, 31, .74)), url('/theme-graphite.jpg') center / cover fixed, #1a1c1f; }
+/* 27. A small Kenya touch on every theme: a thin black-red-green strip at the
+   very top of the screen, on all themes, not only Nyumbani. */
+.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 33%, #922529 33% 66%, #006341 66% 100%); opacity: .85; }
+/* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
+   and buttons look pressable instead of flat. */
+.metric-card, .panel, .record-card, .module-tile, .device-summary-card, .group-card { border-radius: 18px; box-shadow: 0 10px 26px #0003, inset 0 1px 0 #ffffff14; }
+.button { border-radius: 12px; box-shadow: 0 3px 10px #0002; }
+.button:active { transform: translateY(1px) scale(.98); box-shadow: 0 1px 4px #0002; }
+/* 24. Smooth screen changes and button feedback. Motion is turned off for
+   people who ask their system for less motion. */
+.view.active { animation: view-in .22s ease-out; }
+@keyframes view-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .view.active, #kenya-flag .flag-wave, #ipa-avatar.avatar--neutral .eye, #ipa-avatar.avatar--neutral { animation: none !important; transition: none !important; }
+  .button:hover, .nav-item:hover, .group-card:hover { transform: none !important; }
+}
+/* 21. Big text mode: one toggle in Settings makes text bigger everywhere. */
+body.big-text { font-size: 112.5%; }
+body.big-text .nav-item, body.big-text .button, body.big-text .panel, body.big-text .metric-card { font-size: 1.06rem; }
+body.big-text .topbar h1 { font-size: 2rem; }
+/* 23. A different accent colour for each main screen, so you know where you
+   are by colour alone. Set by JS: body[data-screen="chat"|"memory"|"tasks"]. */
+body[data-screen="chat"] { --mint: #ffb74d; --gold: #ffb74d; }
+body[data-screen="memory"] { --mint: #74d7b4; --gold: #74d7b4; }
+body[data-screen="tasks"] { --mint: #f2a65b; --gold: #f2a65b; }
+/* 18. Living avatar: when IPA is idle it blinks every few seconds and gently
+   bobs, like a wave hello. Thinking / listening / speaking states already
+   exist and are unchanged. */
+#ipa-avatar.avatar--neutral .eye { animation: avatar-blink 4.2s ease-in-out infinite; }
+@keyframes avatar-blink { 0%, 91%, 100% { transform: scaleY(1); } 94%, 96% { transform: scaleY(.12); } }
+#ipa-avatar.avatar--neutral { animation: avatar-bob 5s ease-in-out infinite; }
+@keyframes avatar-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+/* 22 + 26. Phone bottom bar mirrors the phone app: Home, Ask, Memory, Tasks,
+   Settings — with Ask in the centre, bigger and gold, like the beaver button. */
+@media (max-width: 860px) {
+  .bottom-nav { padding: 6px 8px 8px; }
+  .bottom-nav-item.bottom-nav-item--ask { margin-top: -22px; }
+  .bottom-nav-item.bottom-nav-item--ask span { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--gold, #f2bd5b); color: #2e1a0e; font-size: 1.5rem; box-shadow: 0 6px 16px #0005; border: 2px solid #fff3; }
+  .bottom-nav-item.bottom-nav-item--ask small { font-weight: 800; color: var(--gold, #f2bd5b); }
+  .bottom-nav-item.bottom-nav-item--ask.active small { color: var(--gold, #f2bd5b); }
+}
+
+/* Batch 2 (items 9-17): model status dot, daily briefing panel, pinned memories. */
+.model-dot { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--hatch-widget-surface-muted, rgba(127, 127, 127, 0.15)); }
+.model-dot--online { color: #1d7a4d; }
+.model-dot--offline { color: #b26a00; }
+.model-dot--none { color: #777; }
+.briefing-panel { margin-top: 16px; }
+.briefing-panel #briefing-text { margin: 4px 0 12px; }
+.record-card--pinned { border-left: 4px solid var(--hatch-widget-accent, #d9a441); }

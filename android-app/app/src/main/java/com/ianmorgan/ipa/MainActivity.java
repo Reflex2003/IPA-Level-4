@@ -110,6 +110,7 @@ public final class MainActivity extends Activity {
     private static final int IMPORT_REQUEST = 50;
     private static final int CONTACT_PICK_REQUEST = 51;
     private static final String ACTION_TALK_TO_IPA = "com.ianmorgan.ipa.TALK";
+    private int screenAccent = 0;
     private int BG = Color.rgb(15, 30, 25);
     private int SURFACE = Color.rgb(27, 47, 39);
     private int MINT = Color.rgb(161, 211, 174);
@@ -182,7 +183,13 @@ public final class MainActivity extends Activity {
         textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) { int language = textToSpeech.setLanguage(Locale.getDefault()); ttsReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED; } else ttsReady = false; });
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
-        pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); // Kenya touch on every theme (not only Nyumbani): a thin black-red-green
+        // strip at the very top of the screen.
+        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
+        int[] kenyaColours = {Color.BLACK, Color.rgb(187, 10, 19), Color.rgb(0, 102, 51)};
+        for (int c : kenyaColours) { View seg = new View(this); seg.setBackgroundColor(c); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(0, dp(4), 1)); }
+        root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(4)));
+        root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
         ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home"); handleVoiceShortcutIntent(); handleSharedIntent(getIntent());
@@ -217,7 +224,7 @@ public final class MainActivity extends Activity {
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(MUTED));
         int iconSize = dp(isNarrowScreen() ? 19 : 21); LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize); iconParams.bottomMargin = dp(3); item.addView(image, iconParams);
         TextView text = body(label, MUTED); text.setTextSize(isNarrowScreen() ? 9 : 10); text.setGravity(Gravity.CENTER); text.setSingleLine(true); text.setEllipsize(android.text.TextUtils.TruncateAt.END); text.setMaxLines(1); item.addView(text);
-        item.setOnClickListener(v -> showPage(label));
+        item.setTag(label); item.setOnClickListener(v -> showPage(label));
         navigationBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
@@ -226,6 +233,9 @@ public final class MainActivity extends Activity {
     // (Connect devices, model details, tests, permission levels). Advanced
     // features are hidden in Simple mode, never deleted.
     private boolean isSimpleMode() { return preferences.getBoolean("simpleMode", true); }
+    // Big text mode: one toggle in Settings makes text bigger across the
+    // whole app. Saved on this phone, off by default.
+    private boolean isBigText() { return preferences.getBoolean("bigText", false); }
 
     private void rebuildNavigation() {
         if (root == null || navigationBar == null) return;
@@ -252,6 +262,18 @@ public final class MainActivity extends Activity {
             View child = navigationBar.getChildAt(i); String label = String.valueOf(child.getTag()); boolean selected = label.equals(page);
             if (child instanceof LinearLayout) {
                 LinearLayout item = (LinearLayout) child;
+                // Ask sits in the centre, bigger and gold like the beaver
+                // button, so it is easy to find and tap. It stays gold
+                // whether it is selected or not.
+                if ("Ask".equals(label)) {
+                    item.setBackground(background(Color.rgb(242, 189, 91), 26));
+                    for (int j = 0; j < item.getChildCount(); j++) {
+                        View part = item.getChildAt(j);
+                        if (part instanceof ImageView) { ((ImageView) part).setImageTintList(ColorStateList.valueOf(BG)); android.view.ViewGroup.LayoutParams ip = part.getLayoutParams(); ip.width = dp(isNarrowScreen() ? 26 : 28); ip.height = dp(isNarrowScreen() ? 26 : 28); part.setLayoutParams(ip); }
+                        if (part instanceof TextView) ((TextView) part).setTextColor(BG);
+                    }
+                    continue;
+                }
                 item.setBackground(selected ? background(Color.argb(48, Color.red(MINT), Color.green(MINT), Color.blue(MINT)), 16) : null);
                 for (int j = 0; j < item.getChildCount(); j++) {
                     View part = item.getChildAt(j);
@@ -276,8 +298,16 @@ public final class MainActivity extends Activity {
         if (workspaceView != null) workspaceView.setVisibility(View.GONE);
         pageScroll.setVisibility(View.VISIBLE);
         currentPage = page; content.removeAllViews();
+        // A different accent colour for each main screen, so you know where
+        // you are by colour alone. Other screens use the theme colour.
+        if ("Ask".equals(page)) screenAccent = Color.rgb(255, 183, 77);
+        else if ("Memory".equals(page)) screenAccent = Color.rgb(116, 215, 180);
+        else if ("Tasks".equals(page)) screenAccent = Color.rgb(242, 166, 91);
+        else screenAccent = 0;
         updateNavigationSelection(page);
-        pageScroll.scrollTo(0, 0); content.setAlpha(0.86f); content.setRotationX(2.2f); content.setCameraDistance(dp(1200));
+        pageScroll.scrollTo(0, 0);
+        boolean reduceMotion = android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f;
+        if (!reduceMotion) { content.setAlpha(0.86f); content.setRotationX(2.2f); content.setCameraDistance(dp(1200)); }
         switch (page) {
             case "Ask": showAsk(); break;
             case "Memory": showMemory(); break;
@@ -291,7 +321,7 @@ public final class MainActivity extends Activity {
             case "Settings": showSettings(); break;
             default: showHome(); break;
         }
-        content.animate().alpha(1f).rotationX(0f).setDuration(300).start();
+        if (!reduceMotion) content.animate().alpha(1f).rotationX(0f).setDuration(300).start(); else { content.setAlpha(1f); content.setRotationX(0f); }
         content.post(this::revealVisibleChildren);
     }
 
@@ -955,6 +985,13 @@ public final class MainActivity extends Activity {
         flagToggle.setOnClickListener(v -> { boolean next = !flagOn(); preferences.edit().putBoolean("kenyaFlagOn", next).apply(); updateBackgroundOverlay(); toast(next ? "Kenya flag is on. It waves at the top of the screen on every theme." : "Kenya flag is off."); showPage("Settings"); });
         content.addView(flagToggle, match());
         card("Kenya flag", "A waving Kenya flag, almost see-through, at the top quarter of the screen. It stays on every theme until you turn it off here.");
+        Button bigTextToggle = button(isBigText() ? "Big text: On \u00b7 Turn off" : "Big text: Off \u00b7 Turn on");
+        bigTextToggle.setOnClickListener(v -> { boolean next = !isBigText(); preferences.edit().putBoolean("bigText", next).apply(); toast(next ? "Big text is on." : "Big text is off."); showPage("Settings"); });
+        content.addView(bigTextToggle, match());
+        // Face avatar: Ian's own face (animated) or the beaver. Default face.
+        TextView avatarLabel = body("Avatar", MINT); avatarLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(avatarLabel);
+        card("Avatar", "Your face is the IPA avatar. It blinks while idle, leans in while listening, and moves while speaking. Pick the beaver instead any time.");
+        Spinner avatarPick = new Spinner(this); String[] avatarLabels = {"My face (animated)", "Beaver"}; avatarPick.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, avatarLabels)); avatarPick.setSelection(avatarIsFace() ? 0 : 1); avatarPick.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String next = position == 1 ? "beaver" : "face"; if (!next.equals(preferences.getString("avatarStyle", "face"))) { preferences.edit().putString("avatarStyle", next).apply(); toast(next.equals("face") ? "Avatar is your face." : "Avatar is the beaver."); showPage("Settings"); } } }); content.addView(avatarPick, match());
         addBackupSection();
         addSecondDeviceSyncSection();
         if (isSimpleMode()) { card("More in Advanced mode", "Models, Connect devices, device abilities and device tests live here too, in Advanced mode. Tap \"Show everything\" above to see them."); inSettingsSection = false; return; }
@@ -1242,17 +1279,42 @@ public final class MainActivity extends Activity {
         } catch (SecurityException error) { toast("Android did not grant Bluetooth device access."); }
     }
 
+    // Face avatar (Ian's own face, from his photo) or the beaver. Default is
+    // Ian's face. The animated video (res/raw/ipa_face_avatar.mp4) plays on
+    // Home/Ask when the face is chosen; the still picture is the fallback.
+    private int avatarDrawable() { return "beaver".equals(preferences.getString("avatarStyle", "face")) ? R.drawable.ipa_avatar : R.drawable.ipa_face_avatar; }
+    private boolean avatarIsFace() { return !"beaver".equals(preferences.getString("avatarStyle", "face")); }
     private void avatar(String state) {
         TextView indicator = (TextView) findViewWithTag("ipa-avatar-state");
         if (indicator == null) return;
+        if (!"Idle".equals(state)) stopAvatarIdle();
         indicator.setText("IPA · " + state);
-        ImageView portrait = (ImageView) findViewWithTag("ipa-avatar-image");
+        android.view.View portrait = findViewWithTag("ipa-avatar-image");
         if (portrait != null) {
             portrait.animate().cancel();
             if ("Listening".equals(state) || "Thinking".equals(state) || "Speaking".equals(state)) portrait.animate().scaleX(1.06f).scaleY(1.06f).setDuration(380).withEndAction(() -> portrait.animate().scaleX(1f).scaleY(1f).setDuration(420).start()).start();
-            if ("Warning".equals(state)) portrait.setColorFilter(Color.rgb(255, 192, 110), android.graphics.PorterDuff.Mode.SRC_ATOP); else portrait.clearColorFilter();
+            if (portrait instanceof ImageView) { if ("Warning".equals(state)) ((ImageView) portrait).setColorFilter(Color.rgb(255, 192, 110), android.graphics.PorterDuff.Mode.SRC_ATOP); else ((ImageView) portrait).clearColorFilter(); }
         }
     }
+
+    // Living avatar (item 18): the beaver waves hello when a screen opens
+    // (a small tilt one way and back) and blinks every few seconds while
+    // IPA is idle. Listening / thinking / speaking states stop the idle
+    // motion and use the bigger pulse in avatar() instead.
+    private android.os.Handler avatarIdleHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable avatarIdleRunnable;
+    private void startAvatarIdle(android.view.View portrait) {
+        if (portrait == null) return;
+        stopAvatarIdle();
+        portrait.animate().rotation(-4f).setDuration(220).withEndAction(() -> portrait.animate().rotation(4f).setDuration(220).withEndAction(() -> portrait.animate().rotation(0f).setDuration(220).start()).start()).start();
+        avatarIdleRunnable = new Runnable() { public void run() {
+            if (portrait.getParent() == null) return;
+            portrait.animate().scaleY(0.88f).setDuration(90).withEndAction(() -> portrait.animate().scaleY(1f).setDuration(120).start()).start();
+            avatarIdleHandler.postDelayed(this, 4200);
+        } };
+        avatarIdleHandler.postDelayed(avatarIdleRunnable, 4200);
+    }
+    private void stopAvatarIdle() { if (avatarIdleRunnable != null) avatarIdleHandler.removeCallbacks(avatarIdleRunnable); avatarIdleRunnable = null; }
 
     private View findViewWithTag(String tag) { return root == null ? null : root.findViewWithTag(tag); }
 
@@ -1514,20 +1576,32 @@ public final class MainActivity extends Activity {
         if (pageScroll != null) pageScroll.post(() -> pageScroll.fullScroll(View.FOCUS_DOWN));
     }
     private void title(String value, String subtitle) {
-        TextView heading = body(value, TEXT); heading.setTextSize(isNarrowScreen() ? 25 : 29); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(heading);
+        TextView heading = body(value, screenAccent != 0 ? screenAccent : TEXT); heading.setTextSize((isNarrowScreen() ? 25 : 29) + (isBigText() ? 4 : 0)); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(heading);
         TextView sub = body(subtitle, MUTED); sub.setTextSize(14); sub.setPadding(0, dp(3), 0, dp(18)); content.addView(sub);
         if ("Home".equals(value) || "IPA".equals(value) || "Ask IPA".equals(value)) {
             LinearLayout identity = new LinearLayout(this); identity.setGravity(Gravity.CENTER_VERTICAL); identity.setPadding(dp(10), dp(9), dp(14), dp(9)); identity.setBackground(background(SURFACE, 20)); identity.setElevation(dp(5));
-            ImageView portrait = new ImageView(this); portrait.setTag("ipa-avatar-image"); portrait.setImageResource(R.drawable.ipa_avatar); portrait.setScaleType(ImageView.ScaleType.CENTER_CROP); portrait.setBackground(background(Color.BLACK, 16)); portrait.setClipToOutline(true);
-            LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(dp(isNarrowScreen() ? 56 : 66), dp(isNarrowScreen() ? 56 : 66)); imageParams.rightMargin = dp(12); identity.addView(portrait, imageParams);
+            android.view.View portrait;
+            LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(dp(isNarrowScreen() ? 56 : 66), dp(isNarrowScreen() ? 56 : 66)); imageParams.rightMargin = dp(12);
+            if (avatarIsFace()) {
+                // Animated face: the mp4 loops silently. If the video cannot
+                // play, fall back to the still face picture.
+                android.widget.VideoView video = new android.widget.VideoView(this); video.setTag("ipa-avatar-image"); video.setBackground(background(Color.BLACK, 16)); video.setClipToOutline(true);
+                video.setVideoURI(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ipa_face_avatar));
+                video.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0f, 0f); video.start(); });
+                video.setOnErrorListener((mp, what, extra) -> { video.setVisibility(android.view.View.GONE); ImageView still = new ImageView(this); still.setImageResource(R.drawable.ipa_face_avatar); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); identity.addView(still, 0, imageParams); return true; });
+                portrait = video; identity.addView(portrait, imageParams);
+            } else {
+                ImageView still = new ImageView(this); still.setTag("ipa-avatar-image"); still.setImageResource(avatarDrawable()); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); portrait = still; identity.addView(portrait, imageParams);
+            }
             TextView status = body("IPA · Idle", MINT); status.setTag("ipa-avatar-state"); status.setTypeface(Typeface.DEFAULT, Typeface.BOLD); status.setTextSize(15); status.setSingleLine(false); identity.addView(status);
             content.addView(identity, match());
+            startAvatarIdle(portrait);
         }
     }
-    private void card(String heading, String detail) { LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(16), dp(15), dp(16), dp(15)); card.setBackground(background(SURFACE, 20)); card.setElevation(dp(2)); TextView h = body(heading, MINT); h.setTypeface(Typeface.DEFAULT, Typeface.BOLD); card.addView(h); TextView d = body(detail, TEXT); d.setTextSize(isNarrowScreen() ? 13 : 14); d.setPadding(0, dp(7), 0, 0); d.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY); d.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NORMAL); card.addView(d); LinearLayout.LayoutParams p = match(); p.bottomMargin = dp(12); content.addView(card, p); }
+    private void card(String heading, String detail) { LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(16), dp(15), dp(16), dp(15)); card.setBackground(background(SURFACE, 22)); card.setElevation(dp(6)); TextView h = body(heading, MINT); h.setTypeface(Typeface.DEFAULT, Typeface.BOLD); card.addView(h); TextView d = body(detail, TEXT); d.setTextSize(isNarrowScreen() ? 13 : 14); d.setPadding(0, dp(7), 0, 0); d.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY); d.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NORMAL); card.addView(d); LinearLayout.LayoutParams p = match(); p.bottomMargin = dp(12); content.addView(card, p); }
     private EditText field(String hint) { EditText input = new EditText(this); input.setHint(hint); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setSingleLine(true); input.setBackground(background(SURFACE, 14)); input.setPadding(dp(13), dp(10), dp(13), dp(10)); return input; }
-    private Button button(String label) { Button b = new Button(this); b.setText(label); b.setTextColor(BG); b.setAllCaps(false); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setBackground(background(MINT, 14)); b.setPadding(dp(10), dp(7), dp(10), dp(7)); b.setMinWidth(0); b.setMinimumWidth(0); b.setSingleLine(false); b.setMaxLines(2); b.setEllipsize(android.text.TextUtils.TruncateAt.END); return b; }
-    private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize(isNarrowScreen() ? 14 : 15); return v; }
+    private Button button(String label) { Button b = new Button(this); b.setText(label); b.setTextColor(BG); b.setAllCaps(false); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setBackground(background(MINT, 16)); b.setElevation(dp(3)); b.setPadding(dp(10), dp(7), dp(10), dp(7)); b.setMinWidth(0); b.setMinimumWidth(0); b.setSingleLine(false); b.setMaxLines(2); b.setEllipsize(android.text.TextUtils.TruncateAt.END); return b; }
+    private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize((isNarrowScreen() ? 14 : 15) + (isBigText() ? 3 : 0)); return v; }
     private GradientDrawable background(int color, int radius) { GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(218, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(190, Color.red(color), Color.green(color), Color.blue(color))}); d.setCornerRadius(dp(radius)); d.setStroke(dp(1), Color.argb(90, Color.red(MINT), Color.green(MINT), Color.blue(MINT))); return d; }
     private void applyTheme(String theme) { currentTheme = theme; if ("arctic".equals(theme)) { BG = Color.rgb(222, 233, 242); SURFACE = Color.rgb(244, 248, 252); MINT = Color.rgb(20, 115, 94); TEXT = Color.rgb(23, 42, 55); MUTED = Color.rgb(75, 98, 112); } else if ("graphite".equals(theme)) { BG = Color.rgb(27, 29, 34); SURFACE = Color.rgb(43, 46, 53); MINT = Color.rgb(143, 209, 184); TEXT = Color.rgb(237, 242, 239); MUTED = Color.rgb(168, 180, 174); } else if ("amoled".equals(theme)) { BG = Color.BLACK; SURFACE = Color.rgb(12, 14, 14); MINT = Color.rgb(130, 220, 184); TEXT = Color.WHITE; MUTED = Color.rgb(175, 190, 182); } else if ("nyumbani".equals(theme)) { BG = Color.rgb(46, 26, 14); SURFACE = Color.rgb(92, 52, 26); MINT = Color.rgb(255, 183, 77); TEXT = Color.rgb(255, 244, 220); MUTED = Color.rgb(232, 196, 150); } else { BG = Color.rgb(15, 30, 25); SURFACE = Color.rgb(27, 47, 39); MINT = Color.rgb(161, 211, 174); TEXT = Color.rgb(237, 244, 237); MUTED = Color.rgb(177, 194, 181); } if (root != null) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); updateBackgroundOverlay(); } }
     // Background overlay: the Nyumbani savannah photo (Nyumbani theme only) plus
@@ -1537,23 +1611,26 @@ public final class MainActivity extends Activity {
     // photo is off, so the flag stays visible on Forest/Arctic/Graphite/AMOLED.
     private static final float FLAG_ALPHA = 0.25f; private static final float SHIELD_ALPHA = 0.25f; // same as FLAG_ALPHA: shield stays almost transparent, matching the flag
     private boolean flagOn() { return preferences.getBoolean("kenyaFlagOn", true); }
+    // Themes with a real photo background. AMOLED has none on purpose:
+    // plain black saves battery, and a photo would defeat the point.
+    private boolean hasThemePhoto() { return "nyumbani".equals(currentTheme) || "forest".equals(currentTheme) || "arctic".equals(currentTheme) || "graphite".equals(currentTheme); }
     private void updateBackgroundOverlay() {
         if (root == null) return;
-        boolean needOverlay = "nyumbani".equals(currentTheme) || flagOn();
+        boolean needOverlay = hasThemePhoto() || flagOn();
         if (!needOverlay) { hideBackgroundOverlay(); root.setBackgroundColor(BG); return; }
         root.setBackgroundColor(Color.TRANSPARENT);
         showBackgroundOverlay();
     }
     private void showBackgroundOverlay() {
         if (nyumbaniBackgroundView != null) {
-            nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+            nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
             nyumbaniBackgroundView.setFlagOn(flagOn());
             nyumbaniBackgroundView.setBgColor(BG);
             if (nyumbaniWaveAnimator != null && !nyumbaniWaveAnimator.isRunning()) nyumbaniWaveAnimator.start();
             return;
         }
         nyumbaniBackgroundView = new NyumbaniBackgroundView(this);
-        nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+        nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
         nyumbaniBackgroundView.setFlagOn(flagOn());
         nyumbaniBackgroundView.setBgColor(BG);
         android.view.View decor = getWindow().getDecorView();
@@ -1565,20 +1642,25 @@ public final class MainActivity extends Activity {
         nyumbaniWaveAnimator.start();
     }
     private void hideBackgroundOverlay() { if (nyumbaniWaveAnimator != null) nyumbaniWaveAnimator.cancel(); if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
-    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
+    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private Bitmap themePhoto; private String themeName = ""; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } }
+    // Photo for the current theme: forest, snow, city night, or savannah.
+    // If the photo is missing, drawPhotoBackground falls back to the theme
+    // colour, so the app still looks right.
+    void setTheme(String theme) { if (theme == null || theme.equals(themeName)) return; themeName = theme; if (themePhoto != null && !themePhoto.isRecycled()) themePhoto.recycle(); themePhoto = null; int res = 0; if ("forest".equals(theme)) res = R.drawable.theme_forest; else if ("arctic".equals(theme)) res = R.drawable.theme_arctic; else if ("graphite".equals(theme)) res = R.drawable.theme_graphite; else if ("nyumbani".equals(theme)) res = R.drawable.nyumbani_savannah; if (res != 0) { try { themePhoto = BitmapFactory.decodeResource(getResources(), res); } catch (Exception ignored) { themePhoto = null; } } invalidate(); } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } if (themePhoto != null && !themePhoto.isRecycled()) { themePhoto.recycle(); themePhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
         // Realistic Nyumbani photo (option 3: dusk savannah, acacia + giraffe).
         // Center-crop it to fill the screen, whatever the phone's shape is.
-        if (savannahPhoto != null && !savannahPhoto.isRecycled()) {
-            float bw = savannahPhoto.getWidth(); float bh = savannahPhoto.getHeight();
+        Bitmap photo = themePhoto != null ? themePhoto : savannahPhoto;
+        if (photo != null && !photo.isRecycled()) {
+            float bw = photo.getWidth(); float bh = photo.getHeight();
             float scale = Math.max(w / bw, h / bh);
             float dw = bw * scale; float dh = bh * scale;
             float left = (w - dw) / 2f; float top = (h - dh) / 2f;
             srcRect.set(0, 0, (int) bw, (int) bh); dstRect.set(left, top, left + dw, top + dh);
             paint.setShader(null); paint.setAlpha(255);
-            canvas.drawBitmap(savannahPhoto, srcRect, dstRect, paint);
+            canvas.drawBitmap(photo, srcRect, dstRect, paint);
         } else {
-            // Fallback if the photo could not load: warm sunset brown.
-            paint.setShader(null); paint.setColor(Color.rgb(46, 26, 14)); canvas.drawRect(0, 0, w, h, paint);
+            // Fallback if the photo could not load: the theme colour.
+            paint.setShader(null); paint.setColor(bgColor); canvas.drawRect(0, 0, w, h, paint);
         }
         // Readability scrim: a soft dark wash so cream text on Home/Ask/Memory/
         // Tasks stays readable over the bright photo. Strongest at the top and
@@ -1607,5 +1689,5 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
     @Override protected void onResume() { super.onResume(); deliverDueReminders(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.getVisibility() == View.VISIBLE && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
-    @Override protected void onDestroy() { super.onDestroy(); hideBackgroundOverlay(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
+    @Override protected void onDestroy() { super.onDestroy(); stopAvatarIdle(); hideBackgroundOverlay(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
 }
