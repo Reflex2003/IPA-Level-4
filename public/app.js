@@ -4,6 +4,20 @@ let csrfToken = '';
 let conversationId = `browser-${crypto.randomUUID()}`;
 window.IPA_CONVERSATION_ID = conversationId;
 const navHistory = [];
+// Web simplification (2026-12-01): Simple mode shows only Home, Ask,
+// Memory, Tasks and Settings. Everything else is Advanced — hidden, never
+// deleted. The list must match the data-advanced marks in index.html.
+const ADVANCED_VIEWS = new Set(['missions', 'study', 'knowledge', 'knowledge-graph', 'models', 'agents', 'news', 'devices', 'device-mesh', 'pairing', 'security', 'handoff', 'resource-manager', 'system-doctor', 'entertainment', 'media', 'automation', 'plugins', 'access-permissions', 'device-bridge', 'compute', 'diagnostics', 'project-zero']);
+const SIMPLE_MODE_KEY = 'ipa-simple-mode';
+function isSimpleMode() { return localStorage.getItem(SIMPLE_MODE_KEY) !== 'advanced'; }
+// Task ids already reminded about, so a reminder never fires twice —
+// including after a reload. Capped so the list stays small.
+const remindedTaskIds = new Set(JSON.parse(localStorage.getItem('ipa-reminded-tasks') || '[]'));
+function markTaskReminded(id) {
+  remindedTaskIds.add(id);
+  if (remindedTaskIds.size > 200) remindedTaskIds.delete(remindedTaskIds.values().next().value);
+  localStorage.setItem('ipa-reminded-tasks', JSON.stringify([...remindedTaskIds]));
+}
 let isNavigatingBack = false;
 let cameraStream = null;
 let cameraFacing = 'environment';
@@ -101,6 +115,12 @@ function stateDot(state) { return `status-dot status-dot--${['available', 'pass'
 function make(tag, className, text) { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; }
 
 function navigate(name) {
+  // Advanced screens reached in Simple mode show Settings with a note,
+  // instead of a dead end. Nothing is deleted — only hidden.
+  if (ADVANCED_VIEWS.has(name) && isSimpleMode()) {
+    showNotice('That is an advanced view. Switch to Advanced mode in Settings to open it.');
+    name = 'settings';
+  }
   const view = $(`#view-${name}`);
   if (!view) return;
   if (!isNavigatingBack) {
@@ -143,7 +163,7 @@ function updateBackButton(name) {
 }
 
 async function loadView(name) {
-  if (name === 'dashboard') await loadOverview();
+  if (name === 'dashboard') { updateOllamaStatus().catch(() => {}); await loadOverview(); }
   if (name === 'memory') await Promise.all([loadMemories(), loadMemorySecurity()]);
   if (name === 'tasks') await loadTasks();
   if (name === 'automation') await loadReminders();
@@ -180,19 +200,19 @@ async function loadOverview() {
   const data = await api('/api/overview');
   const resources = data.resources;
   $('#cpu-value').textContent = `${resources.cpuPercent ?? '—'}%`;
-  $('#cpu-note').textContent = 'Short local sample';
+  const cpuNote = $('#cpu-note'); if (cpuNote) cpuNote.textContent = 'Short local sample';
   meter($('#cpu-meter'), resources.cpuPercent);
   $('#ram-value').textContent = `${resources.memory.usedPercent}%`;
-  $('#ram-note').textContent = `${bytes(resources.memory.freeBytes)} free of ${bytes(resources.memory.totalBytes)}`;
+  const ramNote = $('#ram-note'); if (ramNote) ramNote.textContent = `${bytes(resources.memory.freeBytes)} free of ${bytes(resources.memory.totalBytes)}`;
   meter($('#ram-meter'), resources.memory.usedPercent);
   if (resources.storage) {
     const pct = 100 * (1 - resources.storage.freeBytes / resources.storage.totalBytes);
     $('#storage-value').textContent = `${bytes(resources.storage.freeBytes)} free`;
-    $('#storage-note').textContent = `${bytes(resources.storage.totalBytes)} total on project drive`;
+    const storageNote = $('#storage-note'); if (storageNote) storageNote.textContent = `${bytes(resources.storage.totalBytes)} total on project drive`;
     meter($('#storage-meter'), pct);
   }
   $('#android-value').textContent = data.status.androidNode.label;
-  $('#android-note').textContent = data.status.androidNode.message;
+  const androidNote = $('#android-note'); if (androidNote) androidNote.textContent = data.status.androidNode.message;
   const suggestions = $('#dashboard-suggestions'); suggestions.replaceChildren(); suggestions.classList.remove('empty-state');
   const list = [];
   if (data.resources?.memory?.usedPercent >= 85) list.push('Memory use is high. Close unused apps or run Resource Manager.');
@@ -204,7 +224,7 @@ async function loadOverview() {
   $('#dashboard-tasks').replaceChildren();
   const activeTasks = data.tasks.filter((task) => !['done', 'cancelled'].includes(task.status)).slice(0, 5);
   if (!activeTasks.length) $('#dashboard-tasks').textContent = 'No active tasks.';
-  else activeTasks.forEach((task) => { const row = make('div', 'compact-row'); row.append(make('span', 'state-pill', task.status.replace('_', ' ')), make('strong', '', task.title)); $('#dashboard-tasks').append(row); });
+  else activeTasks.forEach((task) => { const row = make('div', 'compact-row'); row.append(make('span', 'state-pill', task.status.replace('_', ' ')), make('strong', '', task.title)); if (task.dueAt) row.append(make('time', 'muted', formatTime(task.dueAt))); $('#dashboard-tasks').append(row); });
   $('#dashboard-events').replaceChildren();
   if (!data.events.length) $('#dashboard-events').textContent = 'No recent activity.';
   else data.events.slice(0, 5).forEach((event) => { const row = make('div', 'compact-row'); row.append(make('time', 'muted', formatTime(event.at)), make('span', '', event.message)); $('#dashboard-events').append(row); });
@@ -344,6 +364,7 @@ async function loadTasks() {
   tasks.forEach((task) => {
     const card = make('article', 'record-card'); const heading = make('div', 'record-heading'); heading.append(make('span', `state-pill state-pill--${task.status}`, task.status.replace('_', ' ')), make('span', 'state-pill', task.priority));
     card.append(heading, make('strong', '', task.title)); if (task.description) card.append(make('p', 'muted', task.description));
+    if (task.dueAt) card.append(make('p', 'tiny muted', `Remind me: ${formatTime(task.dueAt)}`));
     const actions = make('div', 'record-actions'); const select = document.createElement('select'); select.setAttribute('aria-label', `Status for ${task.title}`);
     for (const status of ['todo', 'in_progress', 'blocked', 'done', 'cancelled']) { const option = document.createElement('option'); option.value = status; option.textContent = status.replace('_', ' '); option.selected = task.status === status; select.append(option); }
     select.addEventListener('change', async () => { try { await api(`/api/tasks/${task.id}`, { method: 'PATCH', body: { status: select.value } }); await loadTasks(); } catch (error) { showNotice(error.message, 'error'); } });
@@ -352,7 +373,16 @@ async function loadTasks() {
   });
 }
 
-$('#task-form').addEventListener('submit', async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); try { await api('/api/tasks', { method: 'POST', body }); event.currentTarget.reset(); await loadTasks(); showNotice('Task added.'); } catch (error) { showNotice(error.message, 'error'); } });
+$('#task-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(event.currentTarget));
+  // An empty time field means "no reminder". A set time is sent as a full
+  // date; the server only accepts a future time, and shows an error if the
+  // time already passed.
+  if (!body.dueAt) delete body.dueAt;
+  else body.dueAt = new Date(body.dueAt).toISOString();
+  try { await api('/api/tasks', { method: 'POST', body }); event.currentTarget.reset(); await loadTasks(); showNotice(body.dueAt ? 'Task added. IPA will remind you at that time.' : 'Task added.'); } catch (error) { showNotice(error.message, 'error'); }
+});
 
 async function loadReminders() {
   const { reminders } = await api('/api/reminders'); const root = $('#reminder-list'); root.replaceChildren(); root.classList.toggle('empty-state', !reminders.length);
@@ -393,11 +423,42 @@ $('#refresh-missions').addEventListener('click', () => loadMissions().catch((err
 
 $('#reminder-form').addEventListener('submit', async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); body.dueAt = new Date(body.dueAt).toISOString(); try { await api('/api/reminders', { method: 'POST', body }); event.currentTarget.reset(); await loadReminders(); $('#reminder-status').textContent = 'Scheduled locally. Leave the Control Centre open to see it become due.'; } catch (error) { showNotice(error.message, 'error'); } });
 
+// A due reminder shows as a banner here, and as a browser pop-up when
+// pop-ups were allowed in Settings. The banner stays until dismissed, so
+// nothing fails silently. Tasks carry their own reminder time, so the
+// check below also watches tasks — the time is saved with the task and
+// survives a reload; a task is only reminded about once.
+function showReminderBanner(text) {
+  const banner = $('#reminder-banner');
+  if (!banner) { showNotice(`Reminder: ${text}`, 'success'); return; }
+  banner.replaceChildren();
+  banner.append(make('span', '', `Reminder: ${text}`));
+  const dismiss = make('button', 'button button--quiet', 'Dismiss'); dismiss.type = 'button';
+  dismiss.addEventListener('click', () => { banner.hidden = true; });
+  banner.append(dismiss);
+  banner.hidden = false;
+}
+function fireReminder(title) {
+  showReminderBanner(title);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('IPA reminder', { body: title }); } catch { /* the in-app banner already shows it */ }
+  }
+}
+
 async function pollReminders() {
-  if (Date.now() - lastDueReminderCheck < 30000 || document.hidden) return;
+  if (Date.now() - lastDueReminderCheck < 30000) return;
   lastDueReminderCheck = Date.now();
-  try { const { due } = await api('/api/reminders/poll', { method: 'POST', body: {} }); due.forEach((item) => showNotice(`Reminder: ${item.title}`, 'success')); if (due.length && location.hash === '#automation') await loadReminders(); }
+  try { const { due } = await api('/api/reminders/poll', { method: 'POST', body: {} }); due.forEach((item) => fireReminder(item.title)); if (due.length && location.hash === '#automation') await loadReminders(); }
   catch (error) { console.warn('Reminder check failed:', error.message); }
+  try {
+    const { tasks } = await api('/api/tasks');
+    for (const task of tasks) {
+      if (task.dueAt && !['done', 'cancelled'].includes(task.status) && Date.parse(task.dueAt) <= Date.now() && !remindedTaskIds.has(task.id)) {
+        markTaskReminded(task.id);
+        fireReminder(task.title);
+      }
+    }
+  } catch (error) { console.warn('Task reminder check failed:', error.message); }
 }
 
 function renderStudyCards() {
@@ -949,7 +1010,7 @@ function renderAdbSelection(selection) {
 $('#auto-connect-phone').addEventListener('click', async (event) => {
   const button = event.currentTarget; button.disabled = true; button.textContent = 'Connecting…';
   try {
-    const wireless = window.prompt('Wireless ADB endpoint (leave blank to use USB only):', localStorage.getItem('ipa-adb-wireless') || '');
+    const wireless = window.prompt('Wireless address for your phone (leave blank to use USB only):', localStorage.getItem('ipa-adb-wireless') || '');
     const body = { action: 'start' };
     if (wireless) { body.wirelessEndpoint = wireless; localStorage.setItem('ipa-adb-wireless', wireless); }
     const result = await api('/api/adb/auto-connect', { method: 'POST', body });
@@ -1138,37 +1199,6 @@ if (cameraControls) {
   const device = document.createElement('select'); device.id = 'camera-device-select'; device.setAttribute('aria-label', 'Available camera'); device.add(new Option('Automatic camera', ''));
   device.addEventListener('change', () => { cameraDeviceId = device.value; if (cameraStream) { stopCamera(); $('#start-camera').click(); } });
   cameraControls.prepend(device, facing);
-  const tests = document.createElement('div'); tests.className = 'button-row hardware-test-controls';
-  const micTest = document.createElement('button'); micTest.type = 'button'; micTest.className = 'button button--quiet'; micTest.textContent = 'Test microphone';
-  const speakerTest = document.createElement('button'); speakerTest.type = 'button'; speakerTest.className = 'button button--quiet'; speakerTest.textContent = 'Test speaker';
-  const preset = document.createElement('select'); preset.id = 'camera-preset'; preset.setAttribute('aria-label', 'Photography preset');
-  for (const [key, label] of [['portrait','Portrait'], ['night','Night'], ['document','Document'], ['food','Food'], ['landscape','Landscape'], ['low-light','Low light'], ['action','Action']]) preset.add(new Option(label, key));
-  const applyPreset = document.createElement('button'); applyPreset.type = 'button'; applyPreset.className = 'button button--quiet'; applyPreset.textContent = 'Apply supported camera setting';
-  tests.append(preset, applyPreset, micTest, speakerTest);
-  const status = document.createElement('p'); status.id = 'hardware-test-status'; status.className = 'form-note'; status.setAttribute('aria-live', 'polite'); status.textContent = 'Hardware tests are on-demand. IPA does not record or upload test audio.';
-  cameraControls.after(tests, status);
-  micTest.addEventListener('click', async () => {
-    if (!navigator.mediaDevices?.getUserMedia) { status.textContent = 'Microphone test is not supported by this browser.'; return; }
-    micTest.disabled = true; status.textContent = 'Requesting microphone access…';
-    try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); stream.getTracks().forEach((track) => track.stop()); status.textContent = 'Microphone access works. IPA stopped the test immediately; no audio was recorded.'; }
-    catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'The microphone is unavailable in this browser or device.'; }
-    finally { micTest.disabled = false; }
-  });
-  speakerTest.addEventListener('click', async () => {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) { status.textContent = 'Speaker test is not supported by this browser.'; return; }
-    try { const context = new Audio(); const oscillator = context.createOscillator(); const gain = context.createGain(); oscillator.frequency.value = 660; gain.gain.value = 0.08; oscillator.connect(gain); gain.connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + 0.22); status.textContent = 'A short test tone played. If you did not hear it, check the selected output and volume.'; setTimeout(() => context.close(), 350); }
-    catch { status.textContent = 'The browser could not play a test tone.'; }
-  });
-  applyPreset.addEventListener('click', async () => {
-    const track = cameraStream?.getVideoTracks()[0];
-    if (!track) { status.textContent = 'Start the camera preview before applying a camera preset.'; return; }
-    try {
-      const capabilities = track.getCapabilities?.() || {}; const supported = capabilities.focusMode;
-      if (Array.isArray(supported) && supported.includes('continuous')) { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); status.textContent = `${preset.options[preset.selectedIndex].text} preset: continuous focus enabled. Other settings stay at the camera's supported defaults.`; }
-      else status.textContent = `${preset.options[preset.selectedIndex].text} preset selected. This camera does not expose adjustable focus through the browser; use the analysis suggestions below.`;
-    } catch { status.textContent = 'This camera did not accept the requested focus setting. No unsupported controls were changed.'; }
-  });
 }
 
 function createVoiceControls() {
@@ -1372,6 +1402,223 @@ function applyBigText() {
 }
 applyBigText();
 $('#big-text-toggle').addEventListener('click', () => { bigTextOn = !bigTextOn; applyBigText(); });
+
+// ---------------------------------------------------------------------------
+// Web simplification (2026-12-01): Simple / Advanced mode, Home quick
+// actions, Talk to IPA, Ollama status on Home, task reminders with pop-ups,
+// Memory + Tasks backup, and device tests in Settings.
+// ---------------------------------------------------------------------------
+
+// Simple / Advanced mode, saved in this browser. Default is Simple.
+function applySimpleMode() {
+  const simple = isSimpleMode();
+  document.body.classList.toggle('simple-mode', simple);
+  const toggle = $('#simple-mode-toggle');
+  if (toggle) toggle.textContent = simple ? 'Switch to Advanced' : 'Switch to Simple';
+  const note = $('#simple-mode-note');
+  if (note) note.textContent = simple
+    ? 'Simple shows Home, Ask, Memory, Tasks and Settings. Everything else is hidden, not deleted.'
+    : 'Advanced shows everything: devices, models, tests and more.';
+  // Hide navigation groups left empty in Simple mode; show them all again
+  // in Advanced mode.
+  $$('.nav-category').forEach((group) => {
+    const items = $$('.nav-item', group);
+    group.hidden = simple && items.length > 0 && items.every((item) => ADVANCED_VIEWS.has(item.dataset.view));
+  });
+  // If the open screen is advanced and the mode just changed to Simple,
+  // show Settings with a note instead of leaving a hidden screen open.
+  const current = location.hash.slice(1) || 'dashboard';
+  if (simple && ADVANCED_VIEWS.has(current)) navigate('settings');
+}
+$('#simple-mode-toggle')?.addEventListener('click', () => {
+  localStorage.setItem(SIMPLE_MODE_KEY, isSimpleMode() ? 'advanced' : 'simple');
+  applySimpleMode();
+  showNotice(isSimpleMode() ? 'Simple mode is on. Advanced views are hidden, not deleted.' : 'Advanced mode is on. Everything is visible again.');
+});
+applySimpleMode();
+
+// Offline model status on Home: checks the offline model IPA is set to
+// use, without opening Settings. A stored check younger than 10 minutes is
+// trusted; anything older (or never checked) is probed live.
+async function updateOllamaStatus() {
+  const line = $('#ollama-status');
+  if (!line) return;
+  line.textContent = 'Ollama: checking…';
+  try {
+    const data = await api('/api/model-manager/models');
+    const models = data.models || [];
+    const ollama = models.filter((model) => model.provider === 'ollama' && model.enabled);
+    const current = models.find((model) => model.id === data.defaultModelId) || models.find((model) => model.enabled) || null;
+    if (!ollama.length) {
+      line.textContent = current
+        ? `Ollama: off — using ${current.name || current.modelId} (online). No offline model is set up.`
+        : 'Ollama: off — no offline model is set up. Add one in Settings → AI models.';
+      return;
+    }
+    const model = ollama.find((item) => item.id === data.defaultModelId) || ollama[0];
+    const stale = !model.lastCheckedAt || Date.now() - Date.parse(model.lastCheckedAt) > 10 * 60 * 1000;
+    let status = model.status;
+    if (status === 'unchecked' || stale) {
+      try {
+        const result = await api(`/api/model-manager/models/${encodeURIComponent(model.id)}/test`, { method: 'POST', body: {} });
+        status = result.ok ? 'available' : 'unavailable';
+      } catch { status = 'unknown'; }
+    }
+    if (status === 'available') line.textContent = `Ollama: on — using ${model.modelId}.`;
+    else if (status === 'unavailable') line.textContent = `Ollama: off — ${model.modelId} could not be reached. Start Ollama, or check the model address in Settings.`;
+    else line.textContent = 'Ollama: status unknown — IPA could not check right now.';
+  } catch { line.textContent = 'Ollama: status unknown — IPA could not check right now.'; }
+}
+
+// Home quick actions: one tap opens the right flow, without opening Ask.
+$('#quick-remember')?.addEventListener('click', async () => {
+  const text = window.prompt('What should IPA remember?');
+  if (!text || !text.trim()) return;
+  try {
+    await api('/api/memory', { method: 'POST', body: { category: 'fact', key: text.trim().split(/\s+/).slice(0, 6).join(' ').slice(0, 120), value: text.trim() } });
+    showNotice('Saved to Memory.');
+  } catch (error) { showNotice(error.message, 'error'); }
+});
+$('#quick-remind')?.addEventListener('click', () => {
+  const text = window.prompt('What should IPA remind you about?');
+  if (!text || !text.trim()) return;
+  navigate('tasks');
+  const title = document.querySelector('#task-form input[name="title"]');
+  if (title) title.value = text.trim();
+  document.querySelector('#task-form input[name="dueAt"]')?.focus();
+  showNotice('Type when, then press Add task.');
+});
+$('#quick-call-text')?.addEventListener('click', () => {
+  const panel = $('#call-text-panel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) $('#call-text-number')?.focus();
+});
+// Call / Text never reads contacts: Ian types the number, and the phone
+// opens its own call or message app through a plain tel:/sms: link.
+function callTextNumber() { return ($('#call-text-number')?.value || '').replace(/[^\d+]/g, ''); }
+$('#call-text-call')?.addEventListener('click', (event) => {
+  const number = callTextNumber();
+  if (number.length < 7) { event.preventDefault(); $('#call-text-note').textContent = 'Type a full number first. IPA does not read your contacts.'; return; }
+  event.currentTarget.href = `tel:${number}`;
+  $('#call-text-note').textContent = '';
+});
+$('#call-text-sms')?.addEventListener('click', (event) => {
+  const number = callTextNumber();
+  if (number.length < 7) { event.preventDefault(); $('#call-text-note').textContent = 'Type a full number first. IPA does not read your contacts.'; return; }
+  event.currentTarget.href = `sms:${number}`;
+  $('#call-text-note').textContent = '';
+});
+
+// Big "Talk to IPA" on Home: opens Ask and starts listening, same as the
+// voice input button there.
+$('#talk-to-ipa')?.addEventListener('click', () => {
+  navigate('chat');
+  const voice = $('#voice-input');
+  if (voice && !voice.disabled) voice.click();
+  else showNotice('Voice input is not available in this browser. Type your message instead.');
+});
+
+// Pop-up reminders: the browser asks once; IPA says plainly what happened.
+// If pop-ups are blocked, reminders still show as a banner here.
+function updateNotificationPermissionUI() {
+  const status = $('#notification-permission-status');
+  const button = $('#notification-permission-button');
+  if (!status || !button) return;
+  if (!('Notification' in window)) { status.textContent = 'This browser does not offer pop-up notifications. Reminders will still show here in IPA.'; button.disabled = true; return; }
+  if (Notification.permission === 'granted') { status.textContent = 'Pop-up reminders are on. IPA will pop up a reminder at the right time.'; button.textContent = 'Pop-up reminders: On'; button.disabled = true; }
+  else if (Notification.permission === 'denied') { status.textContent = 'Pop-ups are blocked in this browser. Turn them on in your browser’s site settings for IPA. Reminders will still show here in IPA — nothing is missed silently.'; button.textContent = 'Allow pop-up reminders'; button.disabled = false; }
+  else { status.textContent = 'Pop-ups are not on yet. Tap the button and allow them in the browser prompt.'; button.textContent = 'Allow pop-up reminders'; button.disabled = false; }
+}
+$('#notification-permission-button')?.addEventListener('click', async () => {
+  try { await Notification.requestPermission(); } catch { /* the status line below says what happened */ }
+  updateNotificationPermissionUI();
+});
+updateNotificationPermissionUI();
+
+// Backup: one file with memories, tasks and reminders. Export downloads
+// it; import restores it. Memories in the file replace the ones saved here
+// now; tasks and reminders are added, never deleted. Reminder times that
+// already passed are skipped, because the server only accepts future times.
+$('#backup-export')?.addEventListener('click', async () => {
+  const status = $('#backup-status');
+  try {
+    const [memory, tasks, reminders] = await Promise.all([api('/api/memory'), api('/api/tasks'), api('/api/reminders')]);
+    const backup = { version: 1, app: 'IPA', exportedAt: new Date().toISOString(), memories: memory.entries || [], tasks: tasks.tasks || [], reminders: reminders.reminders || [] };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const link = make('a'); link.href = URL.createObjectURL(blob); link.download = `ipa-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(link.href);
+    if (status) status.textContent = `Saved a copy with ${backup.memories.length} memories, ${backup.tasks.length} tasks and ${backup.reminders.length} reminders.`;
+  } catch (error) { if (status) status.textContent = error.message; showNotice(error.message, 'error'); }
+});
+$('#backup-import')?.addEventListener('change', async (event) => {
+  const file = event.target.files[0]; if (!file) return;
+  const status = $('#backup-status');
+  try {
+    const backup = JSON.parse(await file.text());
+    if (!backup || typeof backup !== 'object') throw new Error('That file is not an IPA backup.');
+    if (!window.confirm('Restore this backup?\n\nMemories in the backup replace the memories saved here now. Tasks and reminders are added — nothing is deleted.')) return;
+    let importedMemories = 0; let addedTasks = 0; let addedReminders = 0; let skippedTimes = 0;
+    if (Array.isArray(backup.memories)) {
+      const result = await api('/api/memory/import', { method: 'POST', body: { version: backup.version || 1, entries: backup.memories, confirm: true } });
+      importedMemories = result.imported || 0;
+    }
+    const currentTasks = (await api('/api/tasks')).tasks || [];
+    const haveTask = new Set(currentTasks.map((task) => task.title));
+    for (const task of backup.tasks || []) {
+      if (!task.title || haveTask.has(task.title)) continue;
+      const body = { title: task.title, description: task.description || '', priority: ['low', 'normal', 'high'].includes(task.priority) ? task.priority : 'normal' };
+      if (task.dueAt && Date.parse(task.dueAt) > Date.now()) body.dueAt = task.dueAt;
+      else if (task.dueAt) skippedTimes += 1;
+      await api('/api/tasks', { method: 'POST', body }); addedTasks += 1;
+    }
+    const currentReminders = (await api('/api/reminders')).reminders || [];
+    const haveReminder = new Set(currentReminders.map((reminder) => `${reminder.title}||${reminder.dueAt}`));
+    for (const reminder of backup.reminders || []) {
+      if (!reminder.title || !reminder.dueAt || haveReminder.has(`${reminder.title}||${reminder.dueAt}`)) continue;
+      if (Date.parse(reminder.dueAt) <= Date.now()) { skippedTimes += 1; continue; }
+      await api('/api/reminders', { method: 'POST', body: { title: reminder.title, dueAt: reminder.dueAt } }); addedReminders += 1;
+    }
+    if (status) status.textContent = `Backup restored: ${importedMemories} memories, ${addedTasks} tasks added, ${addedReminders} reminders added.${skippedTimes ? ` ${skippedTimes} old reminder time(s) were skipped because the time had already passed.` : ''}`;
+    showNotice('Backup restored.');
+  } catch (error) { if (status) status.textContent = error.message; showNotice(error.message, 'error'); }
+  finally { event.target.value = ''; }
+});
+
+// Device tests, at the bottom of Settings. Each test runs only when Ian
+// presses its button, and nothing is recorded or uploaded.
+let settingsCameraStream = null;
+function stopSettingsCamera() {
+  settingsCameraStream?.getTracks().forEach((track) => track.stop()); settingsCameraStream = null;
+  const video = $('#settings-camera-video'); if (video) { video.srcObject = null; video.hidden = true; }
+  const stop = $('#test-camera-stop'); if (stop) stop.disabled = true;
+}
+$('#test-microphone')?.addEventListener('click', async () => {
+  const status = $('#device-test-status'); if (!status) return;
+  if (!navigator.mediaDevices?.getUserMedia) { status.textContent = 'Microphone test is not supported by this browser.'; return; }
+  status.textContent = 'Requesting microphone access…';
+  try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); stream.getTracks().forEach((track) => track.stop()); status.textContent = 'Microphone access works. IPA stopped the test immediately; no audio was recorded.'; }
+  catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'The microphone is unavailable in this browser or device.'; }
+});
+$('#test-speaker')?.addEventListener('click', async () => {
+  const status = $('#device-test-status'); if (!status) return;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) { status.textContent = 'Speaker test is not supported by this browser.'; return; }
+  try { const context = new Audio(); const oscillator = context.createOscillator(); const gain = context.createGain(); oscillator.frequency.value = 660; gain.gain.value = 0.08; oscillator.connect(gain); gain.connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + 0.22); status.textContent = 'A short test tone played. If you did not hear it, check the selected output and volume.'; setTimeout(() => context.close(), 350); }
+  catch { status.textContent = 'The browser could not play a test tone.'; }
+});
+$('#test-camera')?.addEventListener('click', async () => {
+  const status = $('#device-test-status'); const video = $('#settings-camera-video'); if (!status || !video) return;
+  if (!navigator.mediaDevices?.getUserMedia) { status.textContent = 'Camera test is not supported by this browser.'; return; }
+  status.textContent = 'Requesting camera access…';
+  try {
+    settingsCameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    video.srcObject = settingsCameraStream; video.hidden = false;
+    const stop = $('#test-camera-stop'); if (stop) stop.disabled = false;
+    status.textContent = 'Camera preview is on. IPA does not record or upload it.';
+  } catch (error) { settingsCameraStream = null; status.textContent = error.name === 'NotAllowedError' ? 'Camera stayed off: permission was not granted.' : 'The camera could not start on this device.'; }
+});
+$('#test-camera-stop')?.addEventListener('click', () => { stopSettingsCamera(); const status = $('#device-test-status'); if (status) status.textContent = 'Camera is off.'; });
+window.addEventListener('pagehide', stopSettingsCamera);
 
 // Device context detection
 (function detectDeviceContext() {
@@ -1663,7 +1910,7 @@ function batch2AutoTheme() {
   if (localStorage.getItem('ipa-theme-mode') !== 'auto') return;
   const hour = new Date().getHours();
   const night = hour >= 19 || hour < 6;
-  const dayTheme = localStorage.getItem('ipa-theme-day') || 'forest';
+  const dayTheme = localStorage.getItem('ipa-theme-day') || localStorage.getItem('ipa-theme') || 'forest';
   applyTheme(night ? 'amoled' : dayTheme);
   const select = $('#theme-select');
   if (select) select.value = night ? 'amoled' : dayTheme;

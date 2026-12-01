@@ -472,3 +472,55 @@ body[data-screen="tasks"] { --mint: #f2a65b; --gold: #f2a65b; }
 .briefing-panel { margin-top: 16px; }
 .briefing-panel #briefing-text { margin: 4px 0 12px; }
 .record-card--pinned { border-left: 4px solid var(--hatch-widget-accent, #d9a441); }
+
+/* Web simplification (2026-12-01): quick actions, Talk button, Simple mode. */
+.quick-actions-panel { margin-bottom: 14px; }
+.quick-actions-row { margin-top: 4px; }
+.talk-button { width: 100%; margin-top: 14px; padding: 18px 20px; font-size: 1.15rem; font-weight: 800; }
+.call-text-panel { margin-top: 12px; }
+.call-text-panel .search-input { flex: 1 1 180px; }
+#settings-camera-video { width: 100%; max-height: 260px; margin-top: 10px; border-radius: 12px; background: #000; }
+#reminder-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+#reminder-banner[hidden] { display: none; }
+/* Simple mode: advanced entries are hidden, never deleted. The class is
+   set on <body> by app.js; the mode toggle lives in Settings. */
+body.simple-mode [data-advanced] { display: none !important; }
+
+/* ---- Web layout fix (2026-12-01): buttons and tabs alignment ----
+   Ian reported buttons/tabs not lining up on the laptop. Fixes:
+   (a) top bar wraps instead of crowding/overflowing on laptop widths;
+   (b) buttons in the same row share the width, so rows line up;
+   (c) Settings rows get one straight control column;
+   (d) bottom nav tabs take exactly equal widths;
+   (e) sidebar tab labels no longer overflow their column at <=860px. */
+.topbar { flex-wrap: wrap; gap: 12px; }
+.topbar > div:first-child { flex: 1 1 260px; min-width: 0; }
+.topbar-right { flex-wrap: wrap; justify-content: flex-end; }
+.topbar-right .search-container { flex: 1 1 180px; min-width: 160px; max-width: 260px; }
+.topbar-right > *:not(.search-container) { flex-shrink: 0; }
+/* Headings that sit next to a button wrap cleanly instead of squeezing it. */
+.section-heading, .panel-heading, .record-heading, .settings-row { flex-wrap: wrap; }
+/* Rows made only of buttons share the width equally, so e.g. "See tasks /
+   See reminders" and "Speak a sample / Stop speech" line up. Rows that
+   also hold an input, a select, a link or a pill keep their natural size,
+   and a row with a single button is left alone. */
+.button-row:has(> .button + .button):not(:has(input, select, a, .pill)) > .button,
+.button-row:has(> .button + label.button):not(:has(input, select, a, .pill)) > .button,
+.button-row:has(> .button + label.button):not(:has(input, select, a, .pill)) > label.button { flex: 1 1 0; min-width: 0; }
+/* Settings: one straight control column — label on the left, control on the
+   right, every control the same height and at least the same width. */
+.settings-row > div:first-child { flex: 1 1 auto; min-width: 0; }
+.settings-row > select, .settings-row > button { flex: 0 0 auto; min-width: 190px; min-height: 38px; }
+.settings-row > .button-row { flex: 0 1 300px; min-width: 190px; }
+/* Bottom nav tabs: exactly equal widths, labels centred under the icons. */
+@media (max-width: 860px) {
+  .bottom-nav-item { flex: 1 1 0; min-width: 0; }
+  /* Sidebar tab labels: long group names ("Devices & Connectivity") wrap
+     instead of overflowing their column; long tab names get an ellipsis. */
+  .nav-category > summary { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; white-space: normal; line-height: 1.25; }
+  .nav-category > summary::after { float: none; margin-left: 0; }
+  .nav-item { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 600px) {
+  .settings-row > select, .settings-row > button, .settings-row > .button-row { min-width: 0; flex: 1 1 140px; }
+}
