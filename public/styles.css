@@ -429,7 +429,7 @@ body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26
    black, red and green bands. Proportions match Ian's photo (33/7/20/7/33):
    black 33%, white 7%, red 20%, white 7%, green 33%. The arrangement is
    left-to-right black, white, red, white, green, exactly as in his photo.
-   The waving flag above it has no shield. */
+   The waving flag above it has crossed white spears only, no shield. */
 .kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 10px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%); opacity: .85; }
 /* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
    and buttons look pressable instead of flat. */

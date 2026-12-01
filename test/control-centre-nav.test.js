@@ -71,8 +71,11 @@ test('kenya flag waves at the top on every theme and can be turned off', async (
   assert.match(styles, /#kenya-flag/);
   assert.match(styles, /kenya-flag-wave/);
   assert.match(styles, /body\.kenya-flag-off #kenya-flag/);
-  // Shield removed (2026-12-01): the flag waves with stripes only.
+  // Shield removed (2026-12-01): the flag waves with stripes only, plus
+  // crossed white spears like the real Kenya flag (no shield re-added).
   assert.ok(!html.includes('M150,30'), 'shield still present in kenya flag');
+  assert.ok(html.includes('x1="110" y1="30" x2="190" y2="170"'), 'crossed spear 1 missing from kenya flag');
+  assert.ok(html.includes('x1="190" y1="30" x2="110" y2="170"'), 'crossed spear 2 missing from kenya flag');
   assert.ok(styles.includes('linear-gradient(90deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%)'), 'strip bands are not black/white/red/white/green 33/7/20/7/33 left-to-right');
   assert.ok(styles.includes('nyumbani-savannah.jpg'), 'nyumbani background photo missing');
 });
