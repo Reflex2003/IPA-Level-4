@@ -16,6 +16,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
+import android.graphics.pdf.PdfDocument;
+import android.os.CountDownTimer;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -109,6 +111,10 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 49;
     private static final int IMPORT_REQUEST = 50;
     private static final int CONTACT_PICK_REQUEST = 51;
+    // Batch 4: monthly PDF report, voice note, emergency contact pick.
+    private static final int PDF_REQUEST = 52;
+    private static final int VOICE_NOTE_REQUEST = 53;
+    private static final int EMERGENCY_PICK_REQUEST = 54;
     private static final String ACTION_TALK_TO_IPA = "com.ianmorgan.ipa.TALK";
     private int screenAccent = 0;
     private int BG = Color.rgb(15, 30, 25);
@@ -150,6 +156,10 @@ public final class MainActivity extends Activity {
     private EditText modelApiKeyField;
     private WebView workspaceView;
     private TextView networkStatus;
+    // Batch 4: study timer (item 31). The timer keeps running if Ian leaves
+    // the Life screen; when it ends it pops a reminder like a task reminder.
+    private CountDownTimer studyTimer;
+    private TextView studyTimerView;
     // Phase 3: IPA permission levels for this phone, mirroring the laptop
     // src/core/device-permission-model.js. Default is view-only. A level is only
     // raised by Ian's explicit tap, recorded with a timestamp; revoke() blocks
@@ -192,7 +202,7 @@ public final class MainActivity extends Activity {
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
-        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home"); handleVoiceShortcutIntent(); handleSharedIntent(getIntent());
+        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } if (transcriptLines.isEmpty()) transcriptLines.addAll(IpaBatch4.loadChatHistory(store)); showPage("Home"); handleVoiceShortcutIntent(); handleSharedIntent(getIntent());
     }
 
     // Home-screen shortcut "Talk to IPA" (see res/xml/shortcuts.xml). It opens
@@ -292,6 +302,9 @@ public final class MainActivity extends Activity {
             toast("That is in Advanced mode. Turn Advanced on in Settings to see it.");
             page = "Settings";
         }
+        // Batch 4 (item 35): Guest mode hides Memory, Tasks and My life
+        // from anyone else holding the phone.
+        if (IpaBatch4.isGuestMode(preferences) && ("Memory".equals(page) || "Tasks".equals(page) || "Life".equals(page))) { toast("Guest mode is on. Memory and Tasks are hidden — turn Guest mode off in Settings to see them."); page = "Home"; }
         // Continuous voice belongs to the Ask screen. Leaving Ask stops it, so
         // the mic never keeps listening on another screen.
         if (!"Ask".equals(page) && continuousListening) stopContinuousVoice();
@@ -318,6 +331,7 @@ public final class MainActivity extends Activity {
             case "History": showHistory(); break;
             case "Voice": showVoice(); break;
             case "Models": showModelPicker(); break;
+            case "Life": showLife(); break;
             case "Settings": showSettings(); break;
             default: showHome(); break;
         }
@@ -454,6 +468,10 @@ public final class MainActivity extends Activity {
         // the morning briefing, instead of a long list of buttons.
         card(IpaBatch2.greeting(), IpaBatch2.todaysFocus(store.list("task"), store.list("memory")));
         card("Today's briefing", IpaBatch2.briefingText(store.list("task"), store.list("memory"), store.list("history")));
+        // Batch 4 (item 28): a model Ian often uses at this time of day.
+        // A suggestion only — IPA never switches models by itself.
+        String suggested = IpaBatch4.suggestProvider(preferences, preferences.getString("provider", "ollama"));
+        if (suggested != null) { card("Often used now", "You often use " + IpaBatch4.providerLabel(suggested) + " at this time of day. Tap below to use it."); Button useSuggested = button("Use " + IpaBatch4.providerLabel(suggested)); useSuggested.setOnClickListener(v -> { preferences.edit().putString("provider", suggested).apply(); toast("Model changed to " + IpaBatch4.providerLabel(suggested) + "."); showPage("Home"); }); content.addView(useSuggested, match()); }
         card("Model in use", modelDotText());
         TextView state = body("THIS DEVICE · ANDROID NODE", MINT); state.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(state);
         // Big Talk to IPA button: one large, obvious tap to start listening
@@ -462,6 +480,9 @@ public final class MainActivity extends Activity {
         TextView quickLabel = body("Quick actions", MINT); quickLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(quickLabel);
         LinearLayout quickRow = pairRow(); Button remember = button("Remember this"); remember.setOnClickListener(v -> quickRemember()); Button remind = button("Remind me"); remind.setOnClickListener(v -> quickRemind()); addToPairRow(quickRow, remember, remind); content.addView(quickRow, match());
         Button callText = button("Call or text someone"); callText.setOnClickListener(v -> quickCallOrText()); content.addView(callText, match());
+        // Batch 4: My life (money, health, timer, translation) and the
+        // emergency button, right on Home.
+        LinearLayout lifeRow = pairRow(); Button myLife = button("My life"); myLife.setOnClickListener(v -> showPage("Life")); Button emergency = button("Emergency help"); emergency.setOnClickListener(v -> emergencyHelp()); addToPairRow(lifeRow, myLife, emergency); content.addView(lifeRow, match());
         // Offline model status, without opening Settings. For Ollama IPA
         // actually asks the model address if it answers.
         homeModelStatus = body("Model: checking…", MUTED); content.addView(homeModelStatus, match()); refreshHomeModelStatus();
@@ -641,6 +662,9 @@ public final class MainActivity extends Activity {
 
     private void askIpa(String prompt, BiConsumer<String, Boolean> result) {
         String provider = preferences.getString("provider", "ollama");
+        // Batch 4 (item 28): remember which model is used at this time of
+        // day, so IPA can suggest it later. Counted once a day per model.
+        IpaBatch4.recordModelUse(preferences, provider);
         String endpoint = preferences.getString("endpoint", "http://127.0.0.1:11434");
         worker.execute(() -> {
             String answer; boolean failed = false;
@@ -774,6 +798,87 @@ public final class MainActivity extends Activity {
     // Ian turns it on. Nothing here switches on by itself, and turning one on
     // never turns on another. Fallback order when IPA needs a model or a linked
     // device: this phone first, then home network, then Tailscale, then offline.
+    // Batch 4 (items 29-33): My life — study timer, money, health and
+    // offline translation. Everything here is typed in by Ian and saved
+    // only on this phone. Nothing is sent anywhere.
+    private void showLife() {
+        title("My life", "Money, health, study timer and translation — all on this phone.");
+        addSectionHeading("Study timer");
+        card("Study timer", "25 minutes of study, 5 minutes of rest, or 15 minutes of study. When the time is done, IPA pops a reminder.");
+        studyTimerView = body("No timer running.", MUTED); content.addView(studyTimerView, match());
+        LinearLayout timerRow = pairRow(); Button study25 = button("25 min study"); study25.setOnClickListener(v -> startStudyTimer(25)); Button rest5 = button("5 min rest"); rest5.setOnClickListener(v -> startStudyTimer(5)); addToPairRow(timerRow, study25, rest5); content.addView(timerRow, match());
+        LinearLayout timerRow2 = pairRow(); Button study15 = button("15 min study"); study15.setOnClickListener(v -> startStudyTimer(15)); Button stopTimer = button("Stop timer"); stopTimer.setOnClickListener(v -> { if (studyTimer != null) studyTimer.cancel(); studyTimer = null; if (studyTimerView != null) studyTimerView.setText("Timer stopped."); toast("Timer stopped."); }); addToPairRow(timerRow2, study15, stopTimer); content.addView(timerRow2, match());
+        addSectionHeading("Money");
+        card("Money", IpaBatch4.moneySummary(store.list("money")));
+        EditText moneyAmount = field("Amount, e.g. 500"); content.addView(moneyAmount, match());
+        EditText moneyLabel = field("What was it? e.g. Fiverr"); content.addView(moneyLabel, match());
+        LinearLayout moneyRow = pairRow(); Button moneyIn = button("Money in"); moneyIn.setOnClickListener(v -> addMoney(moneyAmount, moneyLabel, true)); Button moneyOut = button("Money out"); moneyOut.setOnClickListener(v -> addMoney(moneyAmount, moneyLabel, false)); addToPairRow(moneyRow, moneyIn, moneyOut); content.addView(moneyRow, match());
+        int shown = 0;
+        for (String record : store.list("money")) { if (shown >= 10) break; String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); card((parts.length > 1 ? parts[1] : "Money"), parts.length > 2 ? parts[2] : ""); Button remove = button("Delete"); remove.setOnClickListener(v -> { store.remove(id); showPage("Life"); }); content.addView(remove, match()); shown++; }
+        addSectionHeading("Health");
+        card("Health", IpaBatch4.healthSummary(store.list("health")));
+        Spinner healthType = new Spinner(this); String[] healthTypes = {"Sleep (hours)", "Water (glasses)", "Exercise (minutes)"}; healthType.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, healthTypes)); content.addView(healthType, match());
+        EditText healthValue = field("How much? e.g. 7"); content.addView(healthValue, match());
+        Button healthSave = button("Save health note"); healthSave.setOnClickListener(v -> { String value = healthValue.getText().toString().trim(); if (value.isEmpty()) { toast("Type the number first."); return; } String[] kinds = {"Sleep", "Water", "Exercise"}; String kind = kinds[healthType.getSelectedItemPosition()]; if (saveRecord("health", kind, value)) { healthValue.setText(""); showPage("Life"); } }); content.addView(healthSave, match());
+        shown = 0;
+        for (String record : store.list("health")) { if (shown >= 10) break; String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); card((parts.length > 1 ? parts[1] : "Health"), parts.length > 2 ? parts[2] : ""); Button remove = button("Delete"); remove.setOnClickListener(v -> { store.remove(id); showPage("Life"); }); content.addView(remove, match()); shown++; }
+        addSectionHeading("Translate (offline, basic)");
+        card("Translate", "Basic word translation from a small list built into IPA. It works without internet, but it is not full AI translation — words it does not know are left as they are.");
+        EditText translateInput = field("Type words to translate"); translateInput.setSingleLine(false); translateInput.setMinLines(2); content.addView(translateInput, match());
+        final boolean[] swToEn = new boolean[]{true};
+        Button direction = button("Swahili → English"); direction.setOnClickListener(v -> { swToEn[0] = !swToEn[0]; direction.setText(swToEn[0] ? "Swahili → English" : "English → Swahili"); }); content.addView(direction, match());
+        TextView translateResult = body("", TEXT); content.addView(translateResult, match());
+        Button translateGo = button("Translate"); translateGo.setOnClickListener(v -> { String text = translateInput.getText().toString().trim(); if (text.isEmpty()) { toast("Type something first."); return; } String[] done = IpaBatch4.translate(text, swToEn[0]); translateResult.setText(done[0] + "\n\n" + done[1]); }); content.addView(translateGo, match());
+        addSectionHeading("Voice note");
+        card("Voice note", "Speak a note and IPA writes it into Memory. It uses the phone's speech service, like Voice on the Ask screen.");
+        Button voiceNote = button("Record a voice note"); voiceNote.setOnClickListener(v -> startVoiceNote()); content.addView(voiceNote, match());
+    }
+
+    private void addMoney(EditText amountField, EditText labelField, boolean in) {
+        String amountText = amountField.getText().toString().trim();
+        String label = labelField.getText().toString().trim();
+        if (amountText.isEmpty() || label.isEmpty()) { toast("Type the amount and what it was first."); return; }
+        long amount;
+        try { amount = Long.parseLong(amountText.replace(",", "")); } catch (NumberFormatException error) { toast("The amount must be a number, e.g. 500."); return; }
+        if (amount <= 0) { toast("The amount must be more than zero."); return; }
+        if (saveRecord("money", label, (in ? "+" : "-") + amount)) { amountField.setText(""); labelField.setText(""); showPage("Life"); }
+    }
+
+    private void startStudyTimer(int minutes) {
+        if (studyTimer != null) studyTimer.cancel();
+        long total = minutes * 60L * 1000L;
+        studyTimer = new CountDownTimer(total, 1000) {
+            public void onTick(long left) { if (studyTimerView != null) studyTimerView.setText("Time left: " + IpaBatch4.formatRemaining(left)); }
+            public void onFinish() { if (studyTimerView != null) studyTimerView.setText("Time is done."); toast("Study time is done."); ReminderReceiver.notifyTask(MainActivity.this, 987654, "Study time is done — take a break."); }
+        }.start();
+        if (studyTimerView != null) studyTimerView.setText("Time left: " + IpaBatch4.formatRemaining(total));
+        toast(minutes + " minute timer started.");
+    }
+
+    // Batch 4 (item 30): record a voice note with the phone's speech
+    // service, then save the words as a memory.
+    private void startVoiceNote() {
+        if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "voice notes", this::startVoiceNote); return; }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("No speech recognition service is available on this phone."); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Allow the microphone in Android settings first — tap Voice on the Ask screen once to allow it."); return; }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-KE"); intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        try { startActivityForResult(intent, VOICE_NOTE_REQUEST); } catch (Exception e) { toast("No speech recognition service is available on this phone."); }
+    }
+
+    // Batch 4 (item 34): emergency help. The contact is Ian's own choice,
+    // saved in Settings. Nothing is sent by itself — this opens a text
+    // message Ian can read and send, or the dialer to call.
+    private void emergencyHelp() {
+        String name = preferences.getString("emergencyName", "");
+        String phone = preferences.getString("emergencyPhone", "");
+        if (phone.isBlank()) { toast("No emergency contact yet. Choose one in Settings first."); showPage("Settings"); return; }
+        String who = name.isBlank() ? phone : name;
+        new AlertDialog.Builder(this).setTitle("Emergency help").setMessage("Contact " + who + "? IPA opens the message or the dialer — you send it or make the call. IPA never sends anything by itself.")
+            .setPositiveButton("Call " + who, (dialog, which) -> { try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))); } catch (Exception error) { toast("The dialer could not be opened."); } })
+            .setNeutralButton("Text " + who, (dialog, which) -> { try { Intent text = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(phone))); text.putExtra("sms_body", IpaBatch4.emergencyText()); startActivity(text); } catch (Exception error) { toast("Messages could not be opened."); } })
+            .setNegativeButton("Cancel", null).show();
+    }
+
     private void showNetwork() {
         if (!inSettingsSection) title("Connect devices", "Nothing here turns on by itself. You choose each one.");
         networkStatus = body(connectionStatusText(), TEXT); networkStatus.setPadding(dp(12), dp(10), dp(12), dp(10)); networkStatus.setBackground(background(SURFACE, 18)); content.addView(networkStatus, match());
@@ -993,6 +1098,7 @@ public final class MainActivity extends Activity {
         card("Avatar", "Your face is the IPA avatar. It blinks while idle, leans in while listening, and moves while speaking. Pick the beaver instead any time.");
         Spinner avatarPick = new Spinner(this); String[] avatarLabels = {"My face (animated)", "Beaver"}; avatarPick.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, avatarLabels)); avatarPick.setSelection(avatarIsFace() ? 0 : 1); avatarPick.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String next = position == 1 ? "beaver" : "face"; if (!next.equals(preferences.getString("avatarStyle", "face"))) { preferences.edit().putString("avatarStyle", next).apply(); toast(next.equals("face") ? "Avatar is your face." : "Avatar is the beaver."); showPage("Settings"); } } }); content.addView(avatarPick, match());
         addBackupSection();
+        addBatch4SafetySection();
         addSecondDeviceSyncSection();
         if (isSimpleMode()) { card("More in Advanced mode", "Models, Connect devices, device abilities and device tests live here too, in Advanced mode. Tap \"Show everything\" above to see them."); inSettingsSection = false; return; }
         addModelSection();
@@ -1004,6 +1110,39 @@ public final class MainActivity extends Activity {
         addSectionHeading("Device tests");
         showHardwareTests();
         inSettingsSection = false;
+    }
+
+    // Batch 4 (items 34, 35, 37): emergency contact, guest mode, monthly PDF.
+    private void addBatch4SafetySection() {
+        addSectionHeading("Safety");
+        String emergencyName = preferences.getString("emergencyName", "");
+        String emergencyPhone = preferences.getString("emergencyPhone", "");
+        card("Emergency contact", emergencyPhone.isBlank() ? "No emergency contact yet. Pick someone you trust — the button only opens a message for you to send, or the dialer to call. IPA never sends anything by itself." : "Emergency contact: " + (emergencyName.isBlank() ? emergencyPhone : emergencyName + " · " + emergencyPhone) + ". The button only opens a message for you to send, or the dialer to call.");
+        LinearLayout emergencyRow = pairRow(); Button pickEmergency = button("Choose emergency contact"); pickEmergency.setOnClickListener(v -> { try { Intent pick = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI); startActivityForResult(pick, EMERGENCY_PICK_REQUEST); } catch (Exception error) { toast("Contacts could not be opened."); } }); Button clearEmergency = button("Remove contact"); clearEmergency.setOnClickListener(v -> { preferences.edit().remove("emergencyName").remove("emergencyPhone").apply(); toast("Emergency contact removed."); showPage("Settings"); }); addToPairRow(emergencyRow, pickEmergency, clearEmergency); content.addView(emergencyRow, match());
+        card("Guest mode", IpaBatch4.isGuestMode(preferences) ? "Guest mode is ON. Memory, Tasks and My life are hidden from anyone holding this phone." : "Guest mode is off. Turn it on before handing the phone to someone else — Memory, Tasks and My life are hidden. It hides things, it does not lock the phone.");
+        Button guestToggle = button(IpaBatch4.isGuestMode(preferences) ? "Turn Guest mode off" : "Turn Guest mode on");
+        guestToggle.setOnClickListener(v -> { if (IpaBatch4.isGuestMode(preferences)) askGuestCode(); else turnGuestModeOn(); });
+        content.addView(guestToggle, match());
+        card("Monthly report (PDF)", "Memories, tasks, money and health as one simple PDF for the month. Made on this phone, saved where you choose.");
+        Button report = button("Save monthly report (PDF)"); report.setOnClickListener(v -> { try { Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT); intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/pdf"); intent.putExtra(Intent.EXTRA_TITLE, "ipa-report-" + new SimpleDateFormat("yyyyMM", Locale.US).format(new Date()) + ".pdf"); startActivityForResult(intent, PDF_REQUEST); } catch (Exception error) { toast("Your phone could not open the file picker."); } }); content.addView(report, match());
+    }
+
+    private void turnGuestModeOn() {
+        if (!IpaBatch4.guestCodeSet(preferences)) {
+            EditText code = field("Set a 4-digit code to turn Guest mode off"); code.setInputType(18);
+            new AlertDialog.Builder(this).setTitle("Guest mode code").setMessage("Set a 4-digit code. You need it to turn Guest mode off again.").setView(code)
+                .setPositiveButton("Turn Guest mode on", (dialog, which) -> { String value = code.getText().toString().trim(); if (value.length() != 4) { toast("The code must be 4 digits."); return; } preferences.edit().putString("guestCode", value).putBoolean("guestMode", true).apply(); toast("Guest mode is on."); showPage("Settings"); })
+                .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        preferences.edit().putBoolean("guestMode", true).apply(); toast("Guest mode is on."); showPage("Settings");
+    }
+
+    private void askGuestCode() {
+        EditText code = field("4-digit Guest mode code"); code.setInputType(18);
+        new AlertDialog.Builder(this).setTitle("Turn Guest mode off").setMessage("Type the 4-digit code you set.").setView(code)
+            .setPositiveButton("Turn off", (dialog, which) -> { if (code.getText().toString().trim().equals(preferences.getString("guestCode", ""))) { preferences.edit().putBoolean("guestMode", false).apply(); toast("Guest mode is off."); showPage("Settings"); } else toast("That code is not right."); })
+            .setNegativeButton("Cancel", null).show();
     }
 
     // Backup section (shown in Simple and Advanced): save a copy of Memory
@@ -1371,6 +1510,12 @@ public final class MainActivity extends Activity {
             else if (resultCode == RESULT_CANCELED) toast("Voice input closed. Nothing was typed.");
             else toast("IPA did not hear anything. Try again, or type instead.");
         }
+        if (requestCode == VOICE_NOTE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) { ArrayList<String> spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS); if (spoken != null && !spoken.isEmpty()) { if (saveRecord("memory", "Voice note", spoken.get(0))) toast("Voice note saved to Memory."); } else toast("IPA did not hear anything."); }
+            else if (resultCode == RESULT_CANCELED) toast("Voice note closed. Nothing was saved.");
+            else toast("IPA did not hear anything. Try again, or type instead.");
+            return;
+        }
         if (requestCode == CAMERA_REQUEST) {
             if (resultCode == RESULT_OK && pendingPhotoFile != null) {
                 if (!pendingPhotoFile.isFile() || pendingPhotoFile.length() == 0) saveCameraThumbnail(data);
@@ -1378,6 +1523,17 @@ public final class MainActivity extends Activity {
                 else { pendingPhotoFile.delete(); toast("Camera opened, but this camera app did not provide a photo. Try a different camera app."); }
             } else { if (pendingPhotoFile != null) pendingPhotoFile.delete(); toast(resultCode == RESULT_CANCELED ? "Camera closed without taking a photo." : "Camera could not save the photo. Allow camera access in Android settings and try again."); }
             pendingPhotoFile = null; pendingPhoto = null;
+        }
+        // Batch 4 (item 37): monthly report as a PDF, saved where Ian picks.
+        if (requestCode == PDF_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out == null) throw new IllegalStateException("No file");
+                    IpaBatch4.writeMonthlyPdf(out, store.list("memory"), store.list("task"), store.list("money"), store.list("health"), new SimpleDateFormat("MMMM yyyy", Locale.US).format(new Date()));
+                    toast("Monthly report saved as a PDF.");
+                } catch (Exception error) { toast("The report could not be saved."); }
+            }
+            return;
         }
         if (requestCode == EXPORT_REQUEST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -1405,6 +1561,19 @@ public final class MainActivity extends Activity {
                     toast(added + (added == 1 ? " item" : " items") + " loaded from the backup.");
                     if ("Settings".equals(currentPage)) showPage("Settings");
                 } catch (Exception error) { toast("That file could not be read as an IPA backup."); }
+            }
+            return;
+        }
+        // Batch 4 (item 34): the emergency contact Ian picked in Settings.
+        if (requestCode == EMERGENCY_PICK_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                String name = null; String number = null;
+                try (android.database.Cursor cursor = getContentResolver().query(data.getData(), new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) { if (cursor != null && cursor.moveToFirst()) { name = cursor.getString(0); number = cursor.getString(1); } }
+                catch (Exception ignored) { }
+                if (number == null || number.isBlank()) { toast("No phone number was picked."); return; }
+                preferences.edit().putString("emergencyName", name == null ? "" : name).putString("emergencyPhone", number).apply();
+                toast("Emergency contact saved: " + (name == null || name.isBlank() ? number : name) + ".");
+                if ("Settings".equals(currentPage)) showPage("Settings");
             }
             return;
         }
@@ -1568,6 +1737,9 @@ public final class MainActivity extends Activity {
 
     private void addChat(LinearLayout transcript, String who, String value) {
         transcriptLines.add(who + "\n" + value);
+        // Batch 4 (item 36): save the chat on this phone, so Ian can come
+        // back and continue where he left off.
+        IpaBatch4.saveChatHistory(store, transcriptLines);
         addChatView(transcript, who, value);
     }
     private void addChatView(LinearLayout transcript, String who, String value) {
