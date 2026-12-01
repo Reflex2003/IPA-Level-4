@@ -239,6 +239,29 @@ body.theme-arctic .hero-card { background: linear-gradient(120deg, #dceaf4, #eef
 body.theme-amoled { --bg: #000000; --panel: #0a0a0a; --panel-raised: #111111; --border: #1f1f1f; background: #000000; }
 body.theme-graphite { --bg: #1a1c1f; --panel: #23262b; --panel-raised: #2b2f36; --border: #3a3f47; --mint: #8fd1b8; background: #1a1c1f; }
 body.theme-forest { --bg: #071d19; --panel: #0d2923; --panel-raised: #12372f; --border: #1d493f; --mint: #74d7b4; --muted: #9cb7ac; }
+/* Nyumbani · Safari — same palette as the Android app. Background is the
+   realistic dusk savannah photo, darkened with a scrim so cream text stays
+   readable. Panels use the warm brown surface so nav, buttons and cards
+   pick up the safari colours automatically. */
+body.theme-nyumbani { --bg: #2e1a0e; --panel: #5c341a; --panel-raised: #6e3e20; --border: #7a4a28; --mint: #ffb74d; --gold: #ffb74d; --muted: #e8c496; color: #fff4dc; background: linear-gradient(rgba(46, 26, 14, .55), rgba(46, 26, 14, .62)), url('/nyumbani-savannah.jpg') center / cover fixed, #2e1a0e; }
+body.theme-nyumbani .sidebar { background: rgba(46, 26, 14, .88); border-right-color: #7a4a28; }
+body.theme-nyumbani .nav-item { color: #e8c496; }
+body.theme-nyumbani .nav-item.active { color: var(--mint); }
+body.theme-nyumbani .hero-card { background: linear-gradient(120deg, rgba(92, 52, 26, .92), rgba(46, 26, 14, .92)); color: #fff4dc; }
+body.theme-nyumbani .panel, body.theme-nyumbani .metric-card, body.theme-nyumbani .record-card, body.theme-nyumbani .module-tile, body.theme-nyumbani .device-summary-card, body.theme-nyumbani .group-card { color: #fff4dc; background: var(--panel); border-color: var(--border); }
+body.theme-nyumbani .button--primary, body.theme-nyumbani .button--light { color: #2e1a0e; background: #ffb74d; }
+body.theme-nyumbani .button--quiet { color: #fff4dc; background: #6e3e20; border-color: #7a4a28; }
+body.theme-nyumbani input, body.theme-nyumbani select, body.theme-nyumbani textarea { color: #fff4dc; background: #4a2a14; border-color: #7a4a28; }
+body.theme-nyumbani .main-area, body.theme-nyumbani .topbar, body.theme-nyumbani .nav-category > summary { color: #fff4dc; }
+/* Kenya flag overlay: top quarter of the screen, almost see-through
+   (opacity .25), waving forever. Shown on every theme until the toggle
+   in Settings turns it off. It never blocks clicks. */
+#kenya-flag { position: fixed; top: 0; left: 0; right: 0; height: 25vh; z-index: 0; opacity: .25; pointer-events: none; overflow: hidden; }
+#kenya-flag svg { display: block; width: 100%; height: 100%; }
+#kenya-flag .flag-wave { transform-origin: left center; animation: kenya-flag-wave 1.8s ease-in-out infinite alternate; }
+@keyframes kenya-flag-wave { from { transform: skewY(-1.2deg) scaleX(1.01); } to { transform: skewY(1.2deg) scaleX(1); } }
+body.kenya-flag-off #kenya-flag { display: none; }
+.app-shell { position: relative; z-index: 1; }
 body.theme-arctic .main-area, body.theme-arctic .topbar, body.theme-arctic .nav-category > summary { color: #10202c; }
 body.theme-arctic .sidebar, body.theme-arctic .nav-category[open] > summary { background: #e4edf4; }
 body.theme-arctic .panel, body.theme-arctic .metric-card, body.theme-arctic .record-card, body.theme-arctic .module-tile, body.theme-arctic .device-summary-card, body.theme-arctic .group-card { color: #10202c; background: var(--panel); border-color: var(--border); }

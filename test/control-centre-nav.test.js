@@ -46,11 +46,11 @@ test('compact navigation uses the H D C V M A S P letter shortcuts and persists 
   }
 });
 
-test('settings exposes the four supported premium themes', async () => {
+test('settings exposes the five supported premium themes', async () => {
   const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
   const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
 
-  for (const theme of ['forest', 'arctic', 'graphite', 'amoled']) {
+  for (const theme of ['forest', 'arctic', 'graphite', 'amoled', 'nyumbani']) {
     assert.ok(html.includes(`value="${theme}"`), `missing theme option: ${theme}`);
     assert.ok(styles.includes(`body.theme-${theme}`), `missing theme styles: ${theme}`);
   }
@@ -58,6 +58,20 @@ test('settings exposes the four supported premium themes', async () => {
     assert.ok(!html.includes(`value="${obsolete}"`), `obsolete theme remains selectable: ${obsolete}`);
     assert.ok(!styles.includes(`body.theme-${obsolete}`), `obsolete theme styles remain: ${obsolete}`);
   }
+});
+
+test('kenya flag waves at the top on every theme and can be turned off', async () => {
+  const html = await fs.readFile(path.join(publicRoot, 'index.html'), 'utf8');
+  const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
+  const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
+
+  assert.ok(html.includes('id="kenya-flag"'), 'missing kenya flag overlay');
+  assert.ok(html.includes('id="kenya-flag-toggle"'), 'missing kenya flag toggle');
+  assert.match(app, /ipa-kenya-flag/);
+  assert.match(styles, /#kenya-flag/);
+  assert.match(styles, /kenya-flag-wave/);
+  assert.match(styles, /body\.kenya-flag-off #kenya-flag/);
+  assert.ok(styles.includes('nyumbani-savannah.jpg'), 'nyumbani background photo missing');
 });
 
 test('sign-in form accepts the configured eight-digit Project Zero PIN without displaying it', async () => {
