@@ -7,7 +7,7 @@ const navHistory = [];
 // Web simplification (2026-12-01): Simple mode shows only Home, Ask,
 // Memory, Tasks and Settings. Everything else is Advanced — hidden, never
 // deleted. The list must match the data-advanced marks in index.html.
-const ADVANCED_VIEWS = new Set(['missions', 'study', 'knowledge', 'knowledge-graph', 'models', 'agents', 'news', 'devices', 'device-mesh', 'pairing', 'security', 'handoff', 'resource-manager', 'system-doctor', 'entertainment', 'media', 'automation', 'plugins', 'access-permissions', 'device-bridge', 'compute', 'diagnostics', 'project-zero']);
+const ADVANCED_VIEWS = new Set(['missions', 'study', 'knowledge', 'knowledge-graph', 'models', 'agents', 'news', 'devices', 'device-mesh', 'pairing', 'security', 'handoff', 'resource-manager', 'system-doctor', 'entertainment', 'media', 'automation', 'plugins', 'access-permissions', 'device-bridge', 'compute', 'diagnostics', 'project-zero', 'life']);
 const SIMPLE_MODE_KEY = 'ipa-simple-mode';
 function isSimpleMode() { return localStorage.getItem(SIMPLE_MODE_KEY) !== 'advanced'; }
 // Task ids already reminded about, so a reminder never fires twice —
@@ -188,6 +188,7 @@ async function loadView(name) {
   if (name === 'resource-manager') await loadStorageRoots();
   if (name === 'project-zero') await loadProjectZeroGates();
   if (name === 'devices') await loadDeviceBasics();
+  if (name === 'life') renderLife();
 }
 
 async function loadOverview() {
@@ -381,6 +382,8 @@ $('#task-form').addEventListener('submit', async (event) => {
   // time already passed.
   if (!body.dueAt) delete body.dueAt;
   else body.dueAt = new Date(body.dueAt).toISOString();
+  if (body.type === 'assignment' && body.title && !body.title.startsWith('[Assignment]')) body.title = `[Assignment] ${body.title}`;
+  delete body.type;
   try { await api('/api/tasks', { method: 'POST', body }); event.currentTarget.reset(); await loadTasks(); showNotice(body.dueAt ? 'Task added. IPA will remind you at that time.' : 'Task added.'); } catch (error) { showNotice(error.message, 'error'); }
 });
 
@@ -1314,6 +1317,26 @@ function shapeMouth(text) {
 }
 function resetMouth() { $$('.mouth').forEach((mouth) => { mouth.className = 'mouth'; }); }
 $('#ipa-avatar-video')?.addEventListener('error', () => { const video = $('#ipa-avatar-video'); const still = $('#ipa-avatar-still'); if (video && still && avatarStyle() !== 'beaver') { video.hidden = true; still.hidden = false; } });
+// Tap the avatar to open Ian's CV site in a new tab.
+const CV_URL = 'https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY';
+const cvAvatar = $('#ipa-avatar');
+if (cvAvatar) {
+  cvAvatar.style.cursor = 'pointer';
+  cvAvatar.removeAttribute('aria-hidden');
+  cvAvatar.setAttribute('role', 'link');
+  cvAvatar.setAttribute('tabindex', '0');
+  cvAvatar.setAttribute('title', 'Tap my face to see my CV');
+  cvAvatar.setAttribute('aria-label', 'Open Ian Morgan Mwende CV site in a new tab');
+  const openCvSite = () => { try { localStorage.setItem('ipa-cv-hint-seen', '1'); } catch { /* hint stays; opening still works */ } document.getElementById('ipa-cv-hint')?.remove(); window.open(CV_URL, '_blank', 'noopener'); };
+  cvAvatar.addEventListener('click', openCvSite);
+  cvAvatar.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openCvSite(); } });
+  // Small hint under the avatar, shown until Ian taps it once.
+  if (!localStorage.getItem('ipa-cv-hint-seen')) {
+    const hint = document.createElement('p');
+    hint.id = 'ipa-cv-hint'; hint.className = 'avatar-cv-hint'; hint.textContent = 'Tap my face to see my CV';
+    cvAvatar.insertAdjacentElement('afterend', hint);
+  }
+}
 $('#speak-avatar').addEventListener('click', () => {
   if (!('speechSynthesis' in window)) { $('#speech-status').textContent = 'Speech synthesis is unavailable in this browser.'; return; }
   window.speechSynthesis.cancel();
@@ -1369,9 +1392,9 @@ $$('.bottom-nav-item').forEach((button) => button.addEventListener('click', () =
 $$('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
 window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'dashboard'));
 function applyTheme(theme) {
-  const supported = new Set(['forest', 'arctic', 'graphite', 'amoled', 'nyumbani']);
+  const supported = new Set(['forest', 'arctic', 'graphite', 'amoled', 'nyumbani', 'mombasa', 'nairobi', 'maasai', 'coffee', 'galaxy', 'greengold', 'lakesunset']);
   theme = supported.has(theme) ? theme : 'forest';
-  document.body.classList.remove('theme-arctic', 'theme-graphite', 'theme-amoled', 'theme-nyumbani');
+  document.body.classList.remove('theme-arctic', 'theme-graphite', 'theme-amoled', 'theme-nyumbani', 'theme-mombasa', 'theme-nairobi', 'theme-maasai', 'theme-coffee', 'theme-galaxy', 'theme-greengold', 'theme-lakesunset');
   if (theme !== 'forest') document.body.classList.add(`theme-${theme}`);
   localStorage.setItem('ipa-theme', theme);
 }
@@ -1835,6 +1858,7 @@ function applyVoiceRepliesToggle() {
 window.addEventListener('ipa-chat-reply', (event) => {
   const text = event.detail?.text;
   if (!voiceRepliesOn || !text || !('speechSynthesis' in window)) return;
+  if (typeof studyModeOn !== 'undefined' && studyModeOn) return; // Study mode (idea 42): voice replies stay quiet.
   if (typeof continuousVoiceEnabled !== 'undefined' && continuousVoiceEnabled) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
@@ -1991,3 +2015,258 @@ $('#sync-pull')?.addEventListener('click', async () => {
     .then(() => showNotice('Shared item saved as a memory.'))
     .catch((error) => showNotice(error.message, 'error'));
 })();
+
+// ---------------------------------------------------------------------------
+// Ideas 38-83 (web, 2026-12-01) — honest, plain-English, opt-in only.
+// Local lists live in localStorage; nothing here reads SMS, calls, the bank
+// or the phone torch. Anything the web cannot do says so in plain words.
+// ---------------------------------------------------------------------------
+function ideasLoad(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? fallback : v; } catch { return fallback; } }
+function ideasSave(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full — the panel says so when it matters */ } }
+function ideasSpeak(text) {
+  if (!('speechSynthesis' in window) || !text) { showNotice('Reading out loud is not available in this browser.'); return; }
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-KE'; u.rate = 0.96;
+  window.speechSynthesis.speak(u);
+}
+// 39. Read out loud (speechSynthesis) — Today card + last chat answer.
+$('#today-read-aloud')?.addEventListener('click', () => ideasSpeak(`${$('#briefing-greeting')?.textContent || ''}. ${$('#today-one-thing')?.textContent || ''} ${$('#briefing-text')?.textContent || ''}`));
+$('#read-chat-aloud')?.addEventListener('click', () => {
+  const bubbles = $$('#chat-messages .chat-bubble--ipa'); const last = bubbles[bubbles.length - 1];
+  ideasSpeak(last ? last.textContent : 'There is no answer to read yet.');
+});
+// 42 + 66. Study mode: silences voice replies and reminders, starts a 25-minute timer; an alarm reminds Ian when it ends.
+let studyModeOn = localStorage.getItem('ipa-study-mode') === 'on';
+let studyTimerLeft = 25 * 60; let studyTimerId = null;
+function applyStudyMode() {
+  const toggle = $('#study-mode-toggle'); if (toggle) toggle.textContent = studyModeOn ? 'Study mode: On' : 'Study mode: Off';
+  localStorage.setItem('ipa-study-mode', studyModeOn ? 'on' : 'off');
+  if (studyModeOn) window.speechSynthesis?.cancel();
+}
+$('#study-mode-toggle')?.addEventListener('click', () => { studyModeOn = !studyModeOn; applyStudyMode(); showNotice(studyModeOn ? 'Study mode is on. Voice replies and reminders are quiet until you turn it off.' : 'Study mode is off.'); });
+function renderStudyTimer() { const el = $('#study-timer-display'); if (el) el.textContent = `${String(Math.floor(studyTimerLeft / 60)).padStart(2, '0')}:${String(studyTimerLeft % 60).padStart(2, '0')}`; }
+$('#study-timer-start')?.addEventListener('click', () => {
+  if (studyTimerId) return; studyTimerLeft = 25 * 60; renderStudyTimer();
+  $('#study-timer-status').textContent = 'Study timer is running. Voice replies are quiet.';
+  studyTimerId = setInterval(() => {
+    studyTimerLeft -= 1; renderStudyTimer();
+    if (studyTimerLeft <= 0) { clearInterval(studyTimerId); studyTimerId = null; $('#study-timer-status').textContent = 'Time is up — take a 5-minute break.'; showNotice('Study time is up — take a 5-minute break.'); if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('IPA study alarm', { body: '25 minutes are up — take a break.' }); } catch { /* pop-ups blocked */ } } }
+  }, 1000);
+});
+$('#study-timer-stop')?.addEventListener('click', () => { if (studyTimerId) { clearInterval(studyTimerId); studyTimerId = null; } studyTimerLeft = 25 * 60; renderStudyTimer(); $('#study-timer-status').textContent = 'Timer stopped.'; });
+applyStudyMode(); renderStudyTimer();
+// Voice replies stay quiet in study mode (the auto-reply listener checks this flag).
+window.addEventListener('ipa-chat-reply', () => { if (studyModeOn) window.speechSynthesis?.cancel(); }, true);
+// 38. Ask keyboard — first step only: types into the Ask box, not a system keyboard.
+(function buildAskKeyboard() {
+  const board = $('#ask-keyboard'); const input = $('#chat-input'); if (!board || !input) return;
+  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  for (const row of rows) for (const ch of row) { const b = document.createElement('button'); b.type = 'button'; b.textContent = ch; b.addEventListener('click', () => { input.value += ch; input.focus(); }); board.append(b); }
+  const space = document.createElement('button'); space.type = 'button'; space.dataset.key = 'space'; space.textContent = 'Space'; space.addEventListener('click', () => { input.value += ' '; input.focus(); }); board.append(space);
+  const back = document.createElement('button'); back.type = 'button'; back.textContent = '⌫'; back.addEventListener('click', () => { input.value = input.value.slice(0, -1); input.focus(); }); board.append(back);
+  const send = document.createElement('button'); send.type = 'button'; send.dataset.key = 'send'; send.textContent = 'Send'; send.addEventListener('click', () => { $('#chat-form')?.requestSubmit(); }); board.append(send);
+})();
+// 43. Code helper: spots unclosed brackets/quotes in pasted text, explains plainly. It never runs the code.
+$('#code-check-run')?.addEventListener('click', () => {
+  const text = $('#code-check-input')?.value || ''; const out = $('#code-check-result'); if (!out) return;
+  const pairs = { '(': ')', '[': ']', '{': '}' }; const stack = []; const lines = text.split('\n');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (pairs[ch]) stack.push({ ch, line: text.slice(0, i).split('\n').length });
+    else if (Object.values(pairs).includes(ch)) { const open = stack.pop(); if (!open || pairs[open.ch] !== ch) { out.textContent = `Line ${text.slice(0, i).split('\n').length}: a "${ch}" closes nothing that is open. Check the bracket before it.`; return; } }
+  }
+  if (stack.length) { const open = stack[stack.length - 1]; out.textContent = `Line ${open.line}: a "${open.ch}" is opened but never closed. Add a "${pairs[open.ch]}" at the end.`; return; }
+  const quoteCount = (text.match(/"/g) || []).length + (text.match(/'/g) || []).length;
+  if (quoteCount % 2 === 1) { out.textContent = 'A quote mark is opened but never closed. Count your " and \' marks — they must come in pairs.'; return; }
+  out.textContent = 'Brackets and quotes look balanced. IPA did not run the code, so other mistakes may still be there.';
+});
+// 40. Photo memories: attach a photo to a memory (data URL, this browser only), shown as a thumbnail.
+let pendingMemoryPhoto = '';
+$('#memory-photo-input')?.addEventListener('change', (event) => {
+  const file = event.target.files?.[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { pendingMemoryPhoto = String(reader.result || ''); const img = $('#memory-photo-preview'); if (img) { img.src = pendingMemoryPhoto; img.hidden = false; } };
+  reader.readAsDataURL(file);
+});
+$('#memory-form')?.addEventListener('submit', () => {
+  if (!pendingMemoryPhoto) return;
+  const key = $('#memory-form input[name="key"]')?.value?.trim(); if (!key) return;
+  const photos = ideasLoad('ipa-memory-photos', {}); photos[key] = pendingMemoryPhoto; ideasSave('ipa-memory-photos', photos); pendingMemoryPhoto = '';
+});
+new MutationObserver(() => {
+  const photos = ideasLoad('ipa-memory-photos', {});
+  $$('#memory-list .record-card').forEach((card) => {
+    const key = card.querySelector('strong')?.textContent?.trim(); if (!key || !photos[key] || card.querySelector('.memory-photo-thumb')) return;
+    const img = document.createElement('img'); img.className = 'memory-photo-thumb'; img.src = photos[key]; img.alt = `Photo for memory: ${key}`; card.append(img);
+    if (!card.querySelector('[data-share-memory]')) {
+      const share = make('button', 'text-button', 'Share'); share.type = 'button'; share.dataset.shareMemory = '1';
+      share.addEventListener('click', () => shareOneThing(`${key}: ${card.querySelector('p')?.textContent || ''}`));
+      card.querySelector('.record-actions')?.append(share);
+    }
+  });
+}).observe($('#memory-list') || document.body, { childList: true, subtree: true });
+// 45. Family sharing: share one chosen memory/task — explicit tap only, Web Share API or copy link.
+async function shareOneThing(text) {
+  if (navigator.share) { try { await navigator.share({ title: 'From IPA', text }); return; } catch { /* user cancelled — fall through to copy */ } }
+  try { await navigator.clipboard.writeText(text); showNotice('Copied — paste it where you want to share it.'); }
+  catch { showNotice('Sharing is not available here. Copy the text by hand.'); }
+}
+
+// 3. HOME SEARCH: searches everything — memories, tasks, history, models, features, settings — live as Ian types.
+// Results are alphabetical; a result matches when the typed letters appear in order in its title or description.
+// Client-side filtering (the server /api/search is also asked, and its results are merged in).
+let homeSearchCache = null;
+async function homeSearchIndex() {
+  if (homeSearchCache) return homeSearchCache;
+  const items = [];
+  $$('.nav-item').forEach((b) => items.push({ title: b.textContent.trim(), subtitle: 'Open this view', category: 'view', target: b.dataset.view }));
+  $$('#view-settings .settings-row strong').forEach((el) => items.push({ title: el.textContent.trim(), subtitle: el.parentElement?.querySelector('p')?.textContent?.trim() || 'Setting', category: 'setting', target: 'settings' }));
+  const features = [
+    ['Talk to IPA', 'Start talking to IPA', 'chat'], ['Ask IPA', 'Chat with IPA', 'chat'], ['Add a memory', 'Save something for IPA to remember', 'memory'],
+    ['Add a task', 'Plan something', 'tasks'], ['Add a reminder', 'Schedule a reminder', 'automation'], ['Study timer', '25 minutes of quiet study', 'study'],
+    ['Flashcards', 'Revise with question cards', 'study'], ['AI models', 'Choose or connect a model', 'models'], ['Run a model directly', 'Pick a GGUF file to run in this browser', 'models'],
+    ['DeepSeek', 'Connect a DeepSeek model', 'models'], ['My life', 'Saved places, timetable, money and calls', 'life'], ['Timetable', 'Your college classes', 'life'],
+    ['Matatu times', 'Saved Murang\'a–Nairobi times', 'life'], ['M-PESA', 'Money entries by hand', 'life'], ['Call notes', 'Summaries after a call', 'life'],
+    ['Saved places', 'Places you go to often', 'life'], ['Sleep alarm', 'Wake-up time and reminder', 'life'], ['Music player', 'Play an audio file you pick', 'life'],
+    ['Camera helper', 'Take a photo with the camera', 'life'], ['Battery', 'Check this device battery', 'life'], ['Weekly backup', 'Download a copy of your memories and tasks', 'life'],
+    ['Find my phone', 'Ring my phone (needs the phone app)', 'life'], ['Weather', 'Murang\'a weather link', 'life'], ['News', 'Open a news site', 'life'],
+    ['Football scores', 'Pick your team, open live scores', 'life'], ['Kenya flag', 'Turn the waving flag on or off', 'settings'], ['Theme', 'Change the look of IPA', 'settings'],
+    ['Backup', 'Download a copy of everything', 'settings'], ['Voice replies', 'IPA reads answers out loud', 'settings'],
+  ];
+  for (const [title, subtitle, target] of features) items.push({ title, subtitle, category: 'feature', target });
+  try { const data = await api('/api/model-manager/models'); (data.models || []).forEach((m) => items.push({ title: m.name, subtitle: `${m.provider} · ${m.modelId}`, category: 'model', target: 'models' })); } catch { /* models stay out of search when offline */ }
+  try { const data = await api('/api/memory'); (data.entries || []).forEach((e) => items.push({ title: e.key, subtitle: String(e.value || '').slice(0, 100), category: 'memory', target: 'memory' })); } catch { /* ignore */ }
+  try { const data = await api('/api/tasks'); (data.tasks || []).forEach((t) => items.push({ title: t.title, subtitle: t.description || 'Task', category: 'task', target: 'tasks' })); } catch { /* ignore */ }
+  homeSearchCache = items; return items;
+}
+function homeSearchMatches(query, text) {
+  const q = query.toLowerCase(); const t = String(text || '').toLowerCase();
+  if (t.includes(q)) return true;
+  let i = 0; for (const ch of t) { if (ch === q[i]) i += 1; if (i >= q.length) return true; }
+  return false;
+}
+async function runHomeSearch(query) {
+  const panel = $('#home-search-results'); if (!panel) return;
+  const q = query.trim(); if (q.length < 1) { panel.hidden = true; return; }
+  const items = await homeSearchIndex();
+  let results = items.filter((item) => homeSearchMatches(q, `${item.title} ${item.subtitle}`));
+  try { const data = await api(`/api/search?q=${encodeURIComponent(q)}`); for (const r of data.results || []) if (!results.some((x) => x.title === r.title)) results.push({ title: r.title, subtitle: r.subtitle || '', category: r.category || 'result', target: r.target }); } catch { /* server search is a bonus, not required */ }
+  results = results.sort((a, b) => a.title.localeCompare(b.title)).slice(0, 20);
+  panel.replaceChildren();
+  if (!results.length) { panel.append(make('div', 'search-empty', 'Nothing matches that yet. Try fewer letters.')); panel.hidden = false; return; }
+  for (const r of results) {
+    const row = make('div', 'search-result', '');
+    const info = document.createElement('div'); info.className = 'search-result-info';
+    info.append(make('div', 'search-result-title', r.title), make('div', 'search-result-subtitle', `${r.category} · ${r.subtitle || ''}`));
+    row.append(info, make('span', 'search-result-arrow', '→'));
+    row.addEventListener('click', () => { panel.hidden = true; if (r.target) navigate(r.target); });
+    panel.append(row);
+  }
+  panel.hidden = false;
+}
+let homeSearchTimer = null;
+$('#home-search')?.addEventListener('input', (event) => { clearTimeout(homeSearchTimer); homeSearchTimer = setTimeout(() => runHomeSearch(event.target.value), 150); });
+$('#home-search')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); runHomeSearch(event.target.value); } if (event.key === 'Escape') $('#home-search-results').hidden = true; });
+document.addEventListener('click', (event) => { const box = $('.home-search'); if (box && !box.contains(event.target)) { const p = $('#home-search-results'); if (p) p.hidden = true; } });
+// 2. Today card: model status + briefing + habit suggestion merged into ONE card under the avatar.
+// The next class (63) is the most important thing when one is coming up.
+window.IPA_NEXT_CLASS = '';
+function updateTodayCard() {
+  const one = $('#today-one-thing'); if (!one) return;
+  const nextClass = window.IPA_NEXT_CLASS;
+  const briefing = $('#briefing-text')?.textContent || '';
+  const habit = $('#dashboard-suggestions .compact-row')?.textContent || $('#dashboard-suggestions')?.textContent || '';
+  if (nextClass) one.textContent = `Next class: ${nextClass}.`;
+  else if (briefing && !briefing.startsWith('Loading')) one.textContent = briefing;
+  else one.textContent = 'Nothing urgent today — open Tasks to plan something.';
+  const habitEl = $('#today-habit'); if (habitEl) habitEl.textContent = habit && habit !== 'Everything looks stable. No urgent suggestions.' ? `Suggestion: ${habit}` : '';
+}
+new MutationObserver(() => { if ($('#view-dashboard')?.classList.contains('active')) updateTodayCard(); }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+setInterval(() => { if ($('#view-dashboard')?.classList.contains('active')) updateTodayCard(); }, 60 * 1000);
+// 41/59/61/62/63/64/67-76. MY LIFE view — all lists saved in this browser, edited by Ian.
+function lifeList(key, fallback) { return ideasLoad(key, fallback); }
+function renderSimpleList(listId, items, emptyText) {
+  const root = $(`#${listId}`); if (!root) return; root.replaceChildren(); root.classList.toggle('empty-state', !items.length);
+  if (!items.length) { root.textContent = emptyText; return; }
+  items.forEach((item, i) => { const row = make('div', 'compact-row'); row.append(make('strong', '', typeof item === 'string' ? item : item.label || item.subject || '')); const del = make('button', 'text-button text-button--danger', 'Remove'); del.type = 'button'; del.addEventListener('click', () => { const all = lifeList(root.dataset.storeKey, []); all.splice(i, 1); ideasSave(root.dataset.storeKey, all); renderLife(); }); row.append(del); root.append(row); });
+}
+function renderLife() {
+  const places = lifeList('ipa-saved-places', ['Murang\'a', 'Nairobi']);
+  const placesRoot = $('#saved-places-list'); if (placesRoot) { placesRoot.dataset.storeKey = 'ipa-saved-places'; renderSimpleList('saved-places-list', places, 'No saved places yet.'); }
+  const timetable = lifeList('ipa-timetable', []);
+  const ttRoot = $('#timetable-list'); if (ttRoot) { ttRoot.dataset.storeKey = 'ipa-timetable'; renderSimpleList('timetable-list', timetable.map((c) => `${c.day} ${c.time} — ${c.subject}${c.room ? ` (${c.room})` : ''}`), 'No classes saved yet.'); }
+  window.IPA_NEXT_CLASS = nextClassText(timetable);
+  const notes = lifeList('ipa-call-notes', []);
+  const notesRoot = $('#call-notes-list'); if (notesRoot) { notesRoot.dataset.storeKey = 'ipa-call-notes'; renderSimpleList('call-notes-list', notes.map((n) => `${n.who}: ${n.summary}`), 'No call notes yet.'); }
+  const matatu = lifeList('ipa-matatu-times', ['Murang\'a – Nairobi, 06:30 (example — changeable)', 'Nairobi – Murang\'a, 17:00 (example — changeable)']);
+  const matRoot = $('#matatu-list'); if (matRoot) { matRoot.dataset.storeKey = 'ipa-matatu-times'; renderSimpleList('matatu-list', matatu, 'No matatu times saved.'); }
+  renderLifeMoney(); updateTodayCard();
+}
+function nextClassText(timetable) {
+  if (!timetable.length) return '';
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const now = new Date();
+  for (let ahead = 0; ahead < 7; ahead++) {
+    const day = new Date(now); day.setDate(now.getDate() + ahead);
+    const todays = timetable.filter((c) => c.day === days[day.getDay()]).sort((a, b) => a.time.localeCompare(b.time));
+    for (const c of todays) { if (ahead > 0 || c.time > `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`) return `${c.subject} — ${ahead === 0 ? 'today' : c.day} at ${c.time}${c.room ? `, ${c.room}` : ''}`; }
+  }
+  return '';
+}
+$('#saved-place-add')?.addEventListener('click', () => { const v = $('#saved-place-input')?.value?.trim(); if (!v) return; const all = lifeList('ipa-saved-places', ['Murang\'a', 'Nairobi']); all.push(v); ideasSave('ipa-saved-places', all); $('#saved-place-input').value = ''; renderLife(); });
+$('#timetable-form')?.addEventListener('submit', (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); const all = lifeList('ipa-timetable', []); all.push(body); ideasSave('ipa-timetable', all); event.currentTarget.reset(); renderLife(); showNotice('Class saved. Your next class shows on Home.'); });
+$('#call-note-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  const all = lifeList('ipa-call-notes', []); all.push(body); ideasSave('ipa-call-notes', all); event.currentTarget.reset(); renderLife();
+  try { await api('/api/memory', { method: 'POST', body: { category: 'fact', key: `Call with ${body.who}`, value: body.summary } }); showNotice('Call note saved as a memory.'); }
+  catch { showNotice('Call note saved here. It could not be saved as a server memory right now.'); }
+});
+$('#matatu-add')?.addEventListener('click', () => { const v = $('#matatu-input')?.value?.trim(); if (!v) return; const all = lifeList('ipa-matatu-times', []); all.push(v); ideasSave('ipa-matatu-times', all); $('#matatu-input').value = ''; renderLife(); });
+// 61 + 47. M-PESA / money by hand + receipt photo (photo only — the amount is typed by hand, never read from the photo).
+let pendingReceiptPhoto = '';
+$('#receipt-photo-input')?.addEventListener('change', (event) => { const file = event.target.files?.[0]; if (!file) return; const r = new FileReader(); r.onload = () => { pendingReceiptPhoto = String(r.result || ''); const img = $('#receipt-photo-preview'); if (img) { img.src = pendingReceiptPhoto; img.hidden = false; } }; r.readAsDataURL(file); });
+function renderLifeMoney() {
+  const root = $('#life-money-list'); if (!root) return;
+  const entries = lifeList('ipa-money', []); root.replaceChildren(); root.classList.toggle('empty-state', !entries.length);
+  if (!entries.length) { root.textContent = 'No money entries yet.'; return; }
+  entries.forEach((e) => { const row = make('div', 'compact-row'); row.append(make('strong', '', `${e.category || 'Money'}: ${e.amount} — ${e.label || ''}`)); if (e.photo) { const img = document.createElement('img'); img.className = 'receipt-photo-thumb'; img.src = e.photo; img.alt = 'Receipt photo'; row.append(img); } root.append(row); });
+}
+$('#life-money-form')?.addEventListener('submit', (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  const entries = lifeList('ipa-money', []); entries.push({ category: body.category, amount: Number(body.amount) || 0, label: body.label, photo: pendingReceiptPhoto || '', at: new Date().toISOString() });
+  ideasSave('ipa-money', entries); pendingReceiptPhoto = ''; event.currentTarget.reset(); const img = $('#receipt-photo-preview'); if (img) img.hidden = true; renderLifeMoney(); showNotice('Money entry saved. The amount was typed by you — IPA did not read the receipt photo.');
+});
+// 46. Smart sleep alarm: suggests a wake time (7.5 hours after sleep) and sets a reminder.
+$('#sleep-alarm-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
+  const [sh, sm] = String(body.sleepAt).split(':').map(Number); const [wh, wm] = String(body.wakeAt).split(':').map(Number);
+  const sleepMins = sh * 60 + sm; const wakeMins = wh * 60 + wm; const hours = ((wakeMins - sleepMins + 1440) % 1440) / 60;
+  const out = $('#sleep-alarm-result');
+  const wake = new Date(); wake.setHours(wh, wm, 0, 0); if (wake <= new Date()) wake.setDate(wake.getDate() + 1);
+  try { await api('/api/reminders', { method: 'POST', body: { title: 'Wake up', dueAt: wake.toISOString() } }); out.textContent = `Sleep ${hours.toFixed(1)} hours. Wake reminder set for ${body.wakeAt}.`; }
+  catch (error) { out.textContent = `Sleep ${hours.toFixed(1)} hours. The wake reminder could not be saved right now: ${error.message}`; }
+});
+// 69. Football: pick a team (saved), open live scores — no fake scores.
+$('#football-team')?.addEventListener('change', (event) => { ideasSave('ipa-football-team', event.target.value); const n = $('#football-note'); if (n) n.textContent = event.target.value ? `Your team: ${event.target.value}. Scores open on the live-scores site — IPA does not keep scores here.` : ''; });
+if ($('#football-team')) $('#football-team').value = ideasLoad('ipa-football-team', '');
+// 70. Music player: plays audio files Ian picks. No streaming.
+$('#music-file-input')?.addEventListener('change', (event) => { const file = event.target.files?.[0]; const audio = $('#music-player'); if (!file || !audio) return; audio.src = URL.createObjectURL(file); audio.hidden = false; audio.play().catch(() => { /* play starts on tap */ }); });
+// 71. Camera helper: opens the camera via file input.
+$('#camera-helper-input')?.addEventListener('change', (event) => { const file = event.target.files?.[0]; const img = $('#camera-helper-preview'); if (!file || !img) return; img.src = URL.createObjectURL(file); img.hidden = false; });
+// 73. Find my phone: there is no ring endpoint — say so honestly, and check what the server does know.
+$('#ring-phone-btn')?.addEventListener('click', async () => {
+  const status = $('#ring-phone-status'); if (!status) return;
+  try { const data = await api('/api/device-sync'); status.textContent = `The server knows ${Array.isArray(data.devices) ? data.devices.length : 0} synced device(s), but there is no "ring my phone" endpoint — this web page cannot make your phone ring. Use the phone app for that.`; }
+  catch { status.textContent = 'Ring my phone needs the phone app — this web page has no way to make your phone ring by itself.'; }
+});
+// 74. Battery: real reading when the browser offers it, nothing faked.
+async function updateBattery() {
+  const el = $('#battery-status'); if (!el) return;
+  if (!navigator.getBattery) { el.textContent = 'Battery: this browser does not share battery info. Check the phone settings instead.'; return; }
+  try { const b = await navigator.getBattery(); el.textContent = `Battery: ${Math.round(b.level * 100)}%${b.charging ? ' · charging' : ' · not charging'}. To save battery, close unused apps and lower screen brightness in your phone settings.`; }
+  catch { el.textContent = 'Battery: could not be read here.'; }
+}
+$('#battery-refresh')?.addEventListener('click', updateBattery);
+// 76. Weekly backup: one tap downloads the same backup as Settings.
+$('#backup-weekly-btn')?.addEventListener('click', () => { $('#backup-export')?.click(); showNotice('Weekly backup downloading. Do this once a week.'); });
+if ($('#view-life')) { renderLife(); updateBattery(); }

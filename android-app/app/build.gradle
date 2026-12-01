@@ -6,7 +6,7 @@ android {
 
     defaultConfig {
         applicationId 'com.ianmorgan.ipa'
-        minSdk 26
+        minSdk 28
         targetSdk 35
         versionCode 1
         versionName '0.1.0'
@@ -15,4 +15,9 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.17.0'
+    // Phase 6 Spike 2 (UNVERIFIED — never compiled/resolved here, no Android SDK on this machine):
+    // llama.cpp AAR for direct GGUF loading. 5.1.0 is the version documented in
+    // docs/IPA-PHASE6-DIRECT-GGUF.md; 6.0.0 is current on Maven Central and changes
+    // the layout. Ian must confirm this resolves in `npm run android:build`.
+    implementation 'net.ladenthin:llama-android:5.1.0'
 }

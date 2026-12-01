@@ -54,8 +54,8 @@
       if (!model) { appendBubble('Add or enable a model in Intelligence → Models first.', 'error'); return; }
       const useSearch = mode.value === 'model-search';
       if (useSearch && model.provider !== 'gemini') { appendBubble('Google Search grounding is currently available only for Gemini models.', 'error'); return; }
-      const allowRemote = ['openai', 'gemini', 'openrouter'].includes(model.provider) && $('#allow-remote-model')?.checked === true;
-      if (['openai', 'gemini', 'openrouter'].includes(model.provider) && !allowRemote) { appendBubble('Check the cloud consent box to send this message to the selected provider.', 'error'); return; }
+      const allowRemote = ['openai', 'gemini', 'openrouter', 'deepseek'].includes(model.provider) && $('#allow-remote-model')?.checked === true;
+      if (['openai', 'gemini', 'openrouter', 'deepseek'].includes(model.provider) && !allowRemote) { appendBubble('Check the cloud consent box to send this message to the selected provider.', 'error'); return; }
       if ($('#allow-remote-model')) $('#allow-remote-model').checked = false;
       appendBubble(message, 'user'); input.value = ''; $('#chat-status').textContent = model.provider === 'ollama' ? `Asking local Ollama model ${model.name}…` : `Sending this conversation to ${model.provider}…`;
       window.setAvatarState?.('thinking');

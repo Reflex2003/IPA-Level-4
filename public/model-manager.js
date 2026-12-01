@@ -28,14 +28,14 @@
     <div class="panel"><div class="panel-heading"><div><p class="eyebrow">CONNECTED MODELS</p><h2>Your models</h2></div><button id="refresh-models" class="button button--quiet">Refresh</button></div><p id="model-probe" class="form-note">Choose Test connection to check a model.</p><div id="model-list" class="record-list empty-state">No models configured.</div></div>
     <div class="panel"><div class="panel-heading"><div><p class="eyebrow">PHONE MODEL · USB</p><h2>Use phone Qwen on laptop</h2></div></div><p>Start Ollama on the phone, connect USB, and approve Android’s debugging prompt. IPA uses a private USB relay.</p><div class="record-actions"><button id="ollama-usb-link" class="button button--quiet" type="button">Connect phone model</button><button id="ollama-usb-unlink" class="button button--quiet" type="button">Disconnect</button></div><p id="ollama-usb-status" class="form-note" aria-live="polite"></p></div>
     <div class="panel"><div class="panel-heading"><div><p class="eyebrow">ADD A MODEL</p><h2>Connect AI</h2></div><button id="discover-models" class="button button--quiet" type="button">Find models</button></div>
-      <form id="model-form" class="stack-form"><label>Connection method<select name="provider" id="model-provider"><option value="ollama">Ollama · phone or laptop</option><option value="openrouter">OpenRouter · 7 popular models</option><option value="openai">OpenAI API</option><option value="gemini">Google Gemini API</option></select></label>
+      <form id="model-form" class="stack-form"><label>Connection method<select name="provider" id="model-provider"><option value="ollama">Ollama · phone or laptop</option><option value="openrouter">OpenRouter · 7 popular models</option><option value="openai">OpenAI API</option><option value="gemini">Google Gemini API</option><option value="deepseek">DeepSeek API</option></select></label>
         <label>Model<select id="provider-model-choice" aria-label="Choose a model"><option value="">Auto-connect or find models</option></select><input name="modelId" id="provider-model-id" maxlength="160" list="discovered-model-ids" placeholder="Optional · choose or type a model"></label><datalist id="discovered-model-ids"></datalist>
         <label id="model-api-key-row">Secret key <span class="required-mark">· required for this connection</span><input name="apiKey" id="model-api-key" type="password" autocomplete="new-password" placeholder="Paste your secret key"></label>
         <details class="advanced-options"><summary>Connection details</summary><label>Display name<input name="name" maxlength="100" placeholder="Optional · IPA will name it automatically"></label><input type="hidden" name="id"><label>Model address<input name="endpoint" id="model-endpoint" type="url" placeholder="Optional · use provider default"></label></details>
         <details class="advanced-options"><summary>More options</summary><label>Use this model for<select name="task"><option value="general">General questions</option><option value="coding">Coding</option><option value="research">Research</option><option value="reasoning">Reasoning</option><option value="device">Device help</option><option value="automation">Automation</option><option value="lightweight">Quick tasks</option></select></label><label>Model type<select name="modelType"><option value="chat">Chat</option><option value="vision">Vision model</option><option value="multimodal">Multimodal</option><option value="embedding">Embeddings</option></select></label><label>Context length<input name="contextLength" type="number" min="0" max="2000000" value="0"></label><div class="checkbox-grid"><label class="checkbox-label"><input name="enabled" type="checkbox" checked> Enabled</label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Use by default</label><label class="checkbox-label" id="ollama-lan-row"><input name="allowInsecureLan" type="checkbox"> Allow unencrypted private Wi-Fi</label></div></details>
         <p class="tiny muted">Cloud providers receive a message only when you choose them and allow it. Never share a secret key with anyone.</p><button class="button button--primary">Save model</button><p id="model-form-status" class="form-note"></p>
       </form>
-    </div><div class="panel"><div class="panel-heading"><div><p class="eyebrow">TASK ROUTING</p><h2>Preferred models</h2></div></div><div id="model-routes" class="record-list empty-state">No task routes set.</div></div>`;
+    </div><div class="panel"><div class="panel-heading"><div><p class="eyebrow">PHASE 6 · RUN DIRECTLY (FILE-PICK)</p><h2>Run a model directly in this browser</h2></div></div><p class="muted">Pick a .gguf file from this laptop (for example Qwen3-1.7B Q4_K_M). The file is kept in this browser's IndexedDB so it survives reloads, and loaded with wllama (llama.cpp WASM) in a worker — no Ollama needed, and the model never leaves this browser. <strong>UNVERIFIED:</strong> this loading code has not been tested in a live browser here, so it may fail; on any failure IPA falls back to laptop Ollama with a plain message. There is no download-to-browser option — file-pick only, as Ian chose.</p><label class="button button--quiet file-button">Pick a .gguf file<input id="direct-gguf-file" type="file" accept=".gguf" hidden></label><div class="button-row"><button id="direct-gguf-load" class="button button--primary" type="button">Load picked model</button><button id="direct-gguf-forget" class="button button--quiet" type="button">Forget saved model</button></div><p id="direct-gguf-status" class="form-note">No GGUF file picked yet. Small models only (1–2B) — a big model may be too slow or fail in this browser.</p></div><div class="panel"><div class="panel-heading"><div><p class="eyebrow">TASK ROUTING</p><h2>Preferred models</h2></div></div><div id="model-routes" class="record-list empty-state">No task routes set.</div></div>`;
 
   const chatMode = document.querySelector('#chat-mode');
   if (chatMode) {
@@ -51,7 +51,7 @@
     picker.addEventListener('change', () => { consent.checked = false; });
   }
   const themeSelect = document.querySelector('#theme-select');
-  if (themeSelect) themeSelect.innerHTML = '<option value="forest">Forest · default</option><option value="arctic">Arctic</option><option value="graphite">Graphite</option><option value="amoled">AMOLED</option>';
+  if (themeSelect) themeSelect.innerHTML = '<option value="forest">Forest · default</option><option value="arctic">Arctic</option><option value="graphite">Graphite</option><option value="amoled">AMOLED</option><option value="nyumbani">Nyumbani · Safari</option><option value="mombasa">Mombasa · Coast</option><option value="nairobi">Nairobi Night</option><option value="maasai">Maasai Red</option><option value="coffee">Coffee</option><option value="galaxy">Midnight Galaxy</option><option value="greengold">Green &amp; Gold</option><option value="lakesunset">Lake Sunset</option>';
 
   const csrf = async () => {
     const response = await fetch('/api/session', { cache: 'no-store' }); const data = await response.json();
@@ -117,6 +117,7 @@
     event.preventDefault(); const form = event.currentTarget; const raw = new FormData(form);
     const body = Object.fromEntries(raw.entries());
     for (const key of ['reasoning', 'vision', 'toolCalling', 'streaming', 'enabled', 'isDefault', 'allowInsecureLan']) { const control = form.elements.namedItem(key); if (control?.type === 'checkbox') body[key] = control.checked; }
+    if (body.provider === 'deepseek' && !body.modelId) { body.modelId = 'deepseek-chat'; body.name = body.name || 'DeepSeek · deepseek-chat'; document.querySelector('#provider-model-id').value = body.modelId; }
     if (!body.id) body.id = `${body.provider}-${body.modelId}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
     body.contextLength = Number(body.contextLength); const editId = form.dataset.editId; const key = editId ? 'PATCH' : 'POST'; const path = editId ? `/api/model-manager/models/${encodeURIComponent(editId)}` : '/api/model-manager/models';
     try {
@@ -149,5 +150,42 @@
   document.querySelector('#model-provider').dispatchEvent(new Event('change'));
   document.querySelector('#refresh-models').addEventListener('click', () => refresh().catch((error) => { document.querySelector('#model-probe').textContent = error.message; }));
   refresh().catch((error) => { document.querySelector('#model-probe').textContent = error.message; });
+
+  // Phase 6 web (UNVERIFIED — no live browser test here, CDN may be blocked
+  // in this sandbox): file-pick ONLY, cached in IndexedDB, loaded via wllama
+  // (llama.cpp WASM) in a worker. Any failure falls back to laptop Ollama
+  // with a plain message. There is no download-to-browser option.
+  const DIRECT_DB = 'ipa-direct-gguf'; const DIRECT_STORE = 'models'; let directFile = null; let directWllama = null;
+  function directDb() { return new Promise((resolve, reject) => { const req = indexedDB.open(DIRECT_DB, 1); req.onupgradeneeded = () => req.result.createObjectStore(DIRECT_STORE); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); }); }
+  async function directDbPut(record) { const db = await directDb(); return new Promise((resolve, reject) => { const tx = db.transaction(DIRECT_STORE, 'readwrite'); tx.objectStore(DIRECT_STORE).put(record, 'picked'); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); }
+  async function directDbGet() { const db = await directDb(); return new Promise((resolve, reject) => { const req = db.transaction(DIRECT_STORE).objectStore(DIRECT_STORE).get('picked'); req.onsuccess = () => resolve(req.result || null); req.onerror = () => reject(req.error); }); }
+  async function directDbClear() { const db = await directDb(); return new Promise((resolve, reject) => { const tx = db.transaction(DIRECT_STORE, 'readwrite'); tx.objectStore(DIRECT_STORE).delete('picked'); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); }
+  function directStatus(text) { const el = document.querySelector('#direct-gguf-status'); if (el) el.textContent = text; }
+  document.querySelector('#direct-gguf-file')?.addEventListener('change', async (event) => {
+    const file = event.target.files?.[0]; if (!file) return;
+    if (!/\.gguf$/i.test(file.name)) { directStatus('That is not a .gguf file. Pick a GGUF model file.'); return; }
+    try { await directDbPut({ name: file.name, size: file.size, blob: file, savedAt: new Date().toISOString() }); directFile = file; directStatus(`Saved ${file.name} (${(file.size / 1024 / 1024).toFixed(0)} MB) in this browser. Tap "Load picked model" to run it — UNVERIFIED, it may fail and fall back to Ollama.`); }
+    catch (error) { directStatus(`Could not save that file in this browser: ${error.message}`); }
+  });
+  document.querySelector('#direct-gguf-load')?.addEventListener('click', async () => {
+    directStatus('Loading the picked model… (UNVERIFIED — not tested in a live browser here.)');
+    try {
+      let record = directFile ? { name: directFile.name, size: directFile.size, blob: directFile } : await directDbGet();
+      if (!record?.blob) { directStatus('No GGUF file picked yet. Pick a .gguf file first.'); return; }
+      if (record.size > 3 * 1024 ** 3) { directStatus('That file is over 3 GB — too big for this browser. Pick a 1–2B model instead, and use laptop Ollama for now.'); return; }
+      const mod = await import('https://cdn.jsdelivr.net/npm/@wllama/wllama/+esm');
+      const Wllama = mod.Wllama || mod.default;
+      if (typeof Wllama !== 'function') throw new Error('wllama did not load from the CDN.');
+      directWllama = new Wllama({ 'single-thread': true });
+      const file = record.blob instanceof File ? record.blob : new File([record.blob], record.name || 'model.gguf');
+      if (typeof directWllama.loadModel === 'function') await directWllama.loadModel([file]);
+      else if (typeof directWllama.loadModelFromUrl === 'function') await directWllama.loadModelFromUrl(URL.createObjectURL(file));
+      else throw new Error('This wllama version has no file-load method IPA knows how to call.');
+      window.IPA_DIRECT_MODEL = { name: record.name, engine: directWllama, note: 'UNVERIFIED direct load — not tested in a live browser here.' };
+      directStatus(`Loaded ${record.name} directly in this browser (UNVERIFIED). Ask IPA can use it from the Models view; if it fails, IPA falls back to laptop Ollama.`);
+    } catch (error) { directWllama = null; window.IPA_DIRECT_MODEL = null; directStatus(`That model could not open in this browser — using laptop Ollama instead. (${error.message || 'wllama failed to load.'})`); }
+  });
+  document.querySelector('#direct-gguf-forget')?.addEventListener('click', async () => { directFile = null; directWllama = null; window.IPA_DIRECT_MODEL = null; try { await directDbClear(); } catch { /* nothing saved */ } directStatus('Saved model forgotten. Pick a .gguf file again to run one directly.'); });
+  directDbGet().then((record) => { if (record?.name) directStatus(`Saved model: ${record.name} (${(record.size / 1024 / 1024).toFixed(0)} MB). Tap "Load picked model" to run it — UNVERIFIED.`); }).catch(() => { /* IndexedDB unavailable — file-pick still works for one session */ });
   window.IPA_MODEL_MANAGER = { refresh, request };
 })();

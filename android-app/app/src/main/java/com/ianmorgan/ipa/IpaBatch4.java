@@ -61,7 +61,7 @@ final class IpaBatch4 {
         String bucket = timeBucket();
         String best = null;
         int bestCount = 0;
-        for (String provider : new String[]{"ollama", "openai", "gemini", "openrouter"}) {
+        for (String provider : new String[]{"ollama", "openai", "gemini", "openrouter", "deepseek"}) {
             int count = prefs.getInt("habit_" + bucket + "_" + provider, 0);
             if (count > bestCount) { bestCount = count; best = provider; }
         }
@@ -73,6 +73,8 @@ final class IpaBatch4 {
         if ("openai".equals(provider)) return "OpenAI (online)";
         if ("gemini".equals(provider)) return "Google Gemini (online)";
         if ("openrouter".equals(provider)) return "OpenRouter (online)";
+        if ("deepseek".equals(provider)) return "DeepSeek (online)";
+        if ("direct".equals(provider)) return "Direct model on this phone (GGUF)";
         return "Ollama (on this phone or laptop)";
     }
 

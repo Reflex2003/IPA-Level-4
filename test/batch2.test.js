@@ -107,4 +107,7 @@ test('batch 2: Android has the helper, share intent, search, pins and sync wirin
   }
   assert.ok(manifest.includes('android.intent.action.SEND'), 'share intent missing from AndroidManifest');
   assert.ok(main.includes('FLAG_ALPHA = 0.25f'), 'flag alpha changed by batch 2 work');
+  // Shield removed (2026-12-01): waving flag stays, shield goes.
+  assert.ok(!main.includes('drawMaasaiShield'), 'shield drawing still present in MainActivity');
+  assert.ok(!main.includes('SHIELD_ALPHA'), 'shield alpha still present in MainActivity');
 });

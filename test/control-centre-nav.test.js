@@ -71,6 +71,12 @@ test('kenya flag waves at the top on every theme and can be turned off', async (
   assert.match(styles, /#kenya-flag/);
   assert.match(styles, /kenya-flag-wave/);
   assert.match(styles, /body\.kenya-flag-off #kenya-flag/);
+  // Shield removed (2026-12-01): the flag waves with stripes only, plus
+  // crossed white spears like the real Kenya flag (no shield re-added).
+  assert.ok(!html.includes('M150,30'), 'shield still present in kenya flag');
+  assert.ok(html.includes('x1="110" y1="30" x2="190" y2="170"'), 'crossed spear 1 missing from kenya flag');
+  assert.ok(html.includes('x1="190" y1="30" x2="110" y2="170"'), 'crossed spear 2 missing from kenya flag');
+  assert.ok(styles.includes('linear-gradient(90deg, #000 0 33%, #fff 33% 40%, #922529 40% 60%, #fff 60% 67%, #006341 67% 100%)'), 'strip bands are not black/white/red/white/green 33/7/20/7/33 left-to-right');
   assert.ok(styles.includes('nyumbani-savannah.jpg'), 'nyumbani background photo missing');
 });
 
@@ -114,4 +120,15 @@ test('appearance: photo backgrounds per theme, big text, per-screen accents, liv
   assert.match(styles, /\.bottom-nav-item--ask/);
   // 24. Reduced motion is respected.
   assert.match(styles, /prefers-reduced-motion/);
+});
+
+test('tapping the avatar opens Ian\'s CV site in a new tab', async () => {
+  const app = await fs.readFile(path.join(publicRoot, 'app.js'), 'utf8');
+  const styles = await fs.readFile(path.join(publicRoot, 'styles.css'), 'utf8');
+  const cv = 'https://muse.ai/s/ian-morgan-mwende-cv-xrxn6xwwcxicmx0d/Z6W4CvXmlwyCev_w24m00F89vMYxsOy-gONUkSYDuQY';
+  assert.ok(app.includes(`const CV_URL = '${cv}'`), 'CV URL must be the shared site link');
+  assert.ok(app.includes("window.open(CV_URL, '_blank', 'noopener')"), 'avatar must open the CV in a new tab');
+  assert.ok(app.includes('Tap my face to see my CV'), 'avatar must carry the CV hint');
+  assert.ok(app.includes('ipa-cv-hint'), 'CV hint element must exist');
+  assert.match(styles, /\.avatar-cv-hint/);
 });
