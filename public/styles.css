@@ -524,3 +524,44 @@ body.simple-mode [data-advanced] { display: none !important; }
 @media (max-width: 600px) {
   .settings-row > select, .settings-row > button, .settings-row > .button-row { min-width: 0; flex: 1 1 140px; }
 }
+
+/* ---- Web nav layout fix (2026-12-01) ----
+   Ian: the Workspace navigation covered the panel even when it was not
+   expanded, so he could not see everything. Root cause: the sidebar was
+   `position: fixed` at a fixed 248px, and compact mode only hid the
+   labels — it never narrowed the bar, so the panel was squeezed behind
+   a mostly-empty strip. On narrow screens an open nav group also floated
+   over the panel as a fixed popover. Fix: the shell is now a real flex
+   row, so the sidebar and the panel sit side by side and can never
+   overlap. Compact = a narrow 76px icon bar, expanded = 248px, and the
+   panel always takes the rest of the width in both modes. */
+.app-shell { display: flex; align-items: stretch; }
+.sidebar { position: sticky; top: 0; bottom: auto; height: 100vh; flex: 0 0 248px; }
+.sidebar .nav-list { min-height: 0; }
+.main-area { flex: 1 1 0; min-width: 0; margin-left: 0; }
+/* Compact: narrow icon bar; the freed space goes to the panel. */
+body.nav-compact .sidebar { flex-basis: 76px; width: 76px; padding: 26px 10px 18px; align-items: center; }
+body.nav-compact .brand { padding: 0 0 24px; justify-content: center; }
+body.nav-compact .brand > span:last-child,
+body.nav-compact .nav-caption,
+body.nav-compact .sidebar-bottom span:last-child { display: none; }
+body.nav-compact .sidebar-bottom { justify-content: center; padding: 15px 0 0; }
+body.nav-compact .nav-list { align-items: center; }
+/* Narrow screens: the sidebar is a top bar, not a side strip, so compact
+   mode must not hide nav items or labels here — everything stays visible.
+   Open nav groups expand in place and push the panel down instead of
+   floating over it, and the panel gets enough bottom space to clear the
+   fixed bottom bar (with its raised gold Ask button). */
+@media (max-width: 860px) {
+  .app-shell { display: block; }
+  .sidebar { position: sticky; top: 0; width: 100%; height: auto; flex: none; }
+  .main-area { padding-bottom: 92px; }
+  body.nav-compact .sidebar { width: 100%; flex: none; padding: 10px 12px; align-items: stretch; }
+  body.nav-compact .brand { padding: 0 4px 10px; justify-content: flex-start; }
+  body.nav-compact .brand > span:last-child { display: block; }
+  body.nav-compact .nav-item:not([data-nav-key]) { display: flex; }
+  body.nav-compact .nav-item { width: auto; height: auto; }
+  body.nav-compact .nav-item .nav-label { display: inline; }
+  body.nav-compact .nav-category > summary { display: flex; }
+  .nav-category[open] .nav-category-items { position: static; max-height: none; border: 0; background: transparent; box-shadow: none; }
+}
