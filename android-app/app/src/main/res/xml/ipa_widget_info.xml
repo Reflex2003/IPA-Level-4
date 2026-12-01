@@ -5,4 +5,4 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_ipa"
     android:widgetCategory="home_screen"
-    android:description="IPA widget: Talk to IPA and first task" />
+    android:description="@string/ipa_widget_description" />

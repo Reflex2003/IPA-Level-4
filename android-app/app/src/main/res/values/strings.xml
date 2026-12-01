@@ -2,4 +2,5 @@
 <resources>
     <string name="talk_to_ipa_short">Talk to IPA</string>
     <string name="talk_to_ipa_long">Talk to IPA</string>
+    <string name="ipa_widget_description">IPA widget: Talk to IPA and first task</string>
 </resources>
