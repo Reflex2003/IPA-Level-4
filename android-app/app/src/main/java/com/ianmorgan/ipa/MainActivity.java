@@ -16,6 +16,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
+import android.graphics.pdf.PdfDocument;
+import android.os.CountDownTimer;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -32,6 +34,9 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
+import android.provider.ContactsContract;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.RecognitionListener;
@@ -77,11 +82,17 @@ import java.security.KeyStore;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.BufferedReader;
+import java.io.OutputStreamWriter;
+import java.text.SimpleDateFormat;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -96,7 +107,16 @@ public final class MainActivity extends Activity {
     private static final int BLUETOOTH_PERMISSION = 44;
     private static final int PERMISSION_SCREEN_REQUEST = 46;
     private static final int VOICE_PERMISSION = 47;
+    private static final int NOTIFICATION_PERMISSION = 48;
+    private static final int EXPORT_REQUEST = 49;
+    private static final int IMPORT_REQUEST = 50;
+    private static final int CONTACT_PICK_REQUEST = 51;
+    // Batch 4: monthly PDF report, voice note, emergency contact pick.
+    private static final int PDF_REQUEST = 52;
+    private static final int VOICE_NOTE_REQUEST = 53;
+    private static final int EMERGENCY_PICK_REQUEST = 54;
     private static final String ACTION_TALK_TO_IPA = "com.ianmorgan.ipa.TALK";
+    private int screenAccent = 0;
     private int BG = Color.rgb(15, 30, 25);
     private int SURFACE = Color.rgb(27, 47, 39);
     private int MINT = Color.rgb(161, 211, 174);
@@ -130,16 +150,25 @@ public final class MainActivity extends Activity {
     private String pickerEndpoint = "";
     private String pickerModel = "";
     private TextView modelStatus;
+    private TextView homeModelStatus;
+    private boolean inSettingsSection = false;
     private TextView modelKeyLabel;
     private EditText modelApiKeyField;
     private WebView workspaceView;
     private TextView networkStatus;
+    // Batch 4: study timer (item 31). The timer keeps running if Ian leaves
+    // the Life screen; when it ends it pops a reminder like a task reminder.
+    private CountDownTimer studyTimer;
+    private TextView studyTimerView;
     // Phase 3: IPA permission levels for this phone, mirroring the laptop
     // src/core/device-permission-model.js. Default is view-only. A level is only
     // raised by Ian's explicit tap, recorded with a timestamp; revoke() blocks
     // everything instantly. Android permissions are a separate layer: both
     // layers must say yes before an ability works.
     private static final String[] IPA_LEVELS = {"view-only", "interactive", "apps", "files", "device-management", "maximum-authorized"};
+    // Plain names for the IPA levels, shown in the app. The keys above
+    // (view-only, interactive, ...) stay as the saved values.
+    private static final String[] IPA_LEVEL_NAMES = {"See only", "See + voice and camera", "See + apps", "See + files you pick", "See + your devices", "Everything you allow"};
     private static final String[] IPA_LEVEL_TEXT = {
         "See only — battery, network and model status.",
         "See only, plus voice and camera status.",
@@ -160,14 +189,20 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
         store = new LocalStore(this); preferences = getSharedPreferences("ipa", MODE_PRIVATE);
-        applyTheme(preferences.getString("theme", "forest"));
+        applyTheme(resolveTheme());
         textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) { int language = textToSpeech.setLanguage(Locale.getDefault()); ttsReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED; } else ttsReady = false; });
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(isNarrowScreen() ? 16 : 20), dp(16), dp(isNarrowScreen() ? 16 : 20), dp(18));
-        pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        pageScroll = new ScrollView(this); pageScroll.setFillViewport(true); pageScroll.addView(content); pageScroll.setOnScrollChangeListener((View v, int x, int y, int oldX, int oldY) -> revealVisibleChildren()); // Kenya touch on every theme (not only Nyumbani): a thin black-red-green
+        // strip at the very top of the screen.
+        LinearLayout kenyaStrip = new LinearLayout(this); kenyaStrip.setOrientation(LinearLayout.HORIZONTAL);
+        int[] kenyaColours = {Color.BLACK, Color.rgb(187, 10, 19), Color.rgb(0, 102, 51)};
+        for (int c : kenyaColours) { View seg = new View(this); seg.setBackgroundColor(c); kenyaStrip.addView(seg, new LinearLayout.LayoutParams(0, dp(4), 1)); }
+        root.addView(kenyaStrip, new LinearLayout.LayoutParams(-1, dp(4)));
+        root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(navigation()); setContentView(root); updateBackgroundOverlay();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> { Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(0, bars.top, 0, bars.bottom); return insets; });
-        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } showPage("Home"); handleVoiceShortcutIntent();
+        ViewCompat.requestApplyInsets(root); if (saved != null) { ArrayList<String> restored = saved.getStringArrayList("transcript"); if (restored != null) transcriptLines = restored; } if (transcriptLines.isEmpty()) transcriptLines.addAll(IpaBatch4.loadChatHistory(store)); showPage("Home"); handleVoiceShortcutIntent(); handleSharedIntent(getIntent());
     }
 
     // Home-screen shortcut "Talk to IPA" (see res/xml/shortcuts.xml). It opens
@@ -178,7 +213,7 @@ public final class MainActivity extends Activity {
         if (intent != null && ACTION_TALK_TO_IPA.equals(intent.getAction())) { setIntent(new Intent(Intent.ACTION_MAIN)); showPage("Ask"); toggleContinuousVoice(); }
     }
 
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleVoiceShortcutIntent(); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleVoiceShortcutIntent(); handleSharedIntent(intent); }
 
     // Home "Start listening": open Ask and start continuous voice in one tap.
     private void startListeningFromHome() { showPage("Ask"); toggleContinuousVoice(); }
@@ -186,11 +221,11 @@ public final class MainActivity extends Activity {
     private View navigation() {
         navigationBar = new LinearLayout(this); navigationBar.setGravity(Gravity.CENTER); navigationBar.setPadding(dp(5), dp(5), dp(5), dp(5)); navigationBar.setBackground(background(SURFACE, 22)); navigationBar.setElevation(dp(9));
         addNavigationItem("Home", R.drawable.nav_home);
-        addNavigationItem("Workspace", R.drawable.nav_workspace);
+        if (!isSimpleMode()) addNavigationItem("Workspace", R.drawable.nav_workspace);
         addNavigationItem("Ask", R.drawable.nav_ask);
         addNavigationItem("Memory", R.drawable.nav_memory);
         addNavigationItem("Tasks", R.drawable.nav_tasks);
-        addNavigationItem("More", R.drawable.nav_more);
+        addNavigationItem("Settings", R.drawable.nav_more);
         return navigationBar;
     }
 
@@ -199,8 +234,36 @@ public final class MainActivity extends Activity {
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(MUTED));
         int iconSize = dp(isNarrowScreen() ? 19 : 21); LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize); iconParams.bottomMargin = dp(3); item.addView(image, iconParams);
         TextView text = body(label, MUTED); text.setTextSize(isNarrowScreen() ? 9 : 10); text.setGravity(Gravity.CENTER); text.setSingleLine(true); text.setEllipsize(android.text.TextUtils.TruncateAt.END); text.setMaxLines(1); item.addView(text);
-        item.setOnClickListener(v -> { if ("More".equals(label)) showMoreMenu(); else showPage(label); });
+        item.setTag(label); item.setOnClickListener(v -> showPage(label));
         navigationBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    // Simple / Advanced mode, saved on this phone. Simple is the default:
+    // only Ask, Memory, Tasks and Home. Advanced shows everything else too
+    // (Connect devices, model details, tests, permission levels). Advanced
+    // features are hidden in Simple mode, never deleted.
+    private boolean isSimpleMode() { return preferences.getBoolean("simpleMode", true); }
+    // Big text mode: one toggle in Settings makes text bigger across the
+    // whole app. Saved on this phone, off by default.
+    private boolean isBigText() { return preferences.getBoolean("bigText", false); }
+
+    private void rebuildNavigation() {
+        if (root == null || navigationBar == null) return;
+        root.removeView(navigationBar); navigationBar = null;
+        root.addView(navigation());
+    }
+
+    private void addSectionHeading(String text) {
+        TextView heading = body(text, MINT); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(18); heading.setPadding(0, dp(10), 0, dp(6)); content.addView(heading);
+    }
+
+    // Refresh whatever screen is showing now (used by the Settings sections,
+    // so a toggle reloads Settings instead of jumping to a separate screen).
+    private void refreshCurrent() { showPage(currentPage); }
+
+    private String ipaLevelName(String level) {
+        for (int i = 0; i < IPA_LEVELS.length; i++) if (IPA_LEVELS[i].equals(level)) return IPA_LEVEL_NAMES[i];
+        return IPA_LEVEL_NAMES[0];
     }
 
     private void updateNavigationSelection(String page) {
@@ -209,6 +272,18 @@ public final class MainActivity extends Activity {
             View child = navigationBar.getChildAt(i); String label = String.valueOf(child.getTag()); boolean selected = label.equals(page);
             if (child instanceof LinearLayout) {
                 LinearLayout item = (LinearLayout) child;
+                // Ask sits in the centre, bigger and gold like the beaver
+                // button, so it is easy to find and tap. It stays gold
+                // whether it is selected or not.
+                if ("Ask".equals(label)) {
+                    item.setBackground(background(Color.rgb(242, 189, 91), 26));
+                    for (int j = 0; j < item.getChildCount(); j++) {
+                        View part = item.getChildAt(j);
+                        if (part instanceof ImageView) { ((ImageView) part).setImageTintList(ColorStateList.valueOf(BG)); android.view.ViewGroup.LayoutParams ip = part.getLayoutParams(); ip.width = dp(isNarrowScreen() ? 26 : 28); ip.height = dp(isNarrowScreen() ? 26 : 28); part.setLayoutParams(ip); }
+                        if (part instanceof TextView) ((TextView) part).setTextColor(BG);
+                    }
+                    continue;
+                }
                 item.setBackground(selected ? background(Color.argb(48, Color.red(MINT), Color.green(MINT), Color.blue(MINT)), 16) : null);
                 for (int j = 0; j < item.getChildCount(); j++) {
                     View part = item.getChildAt(j);
@@ -219,37 +294,48 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showMoreMenu() {
-        String[] groups = {"Devices & connectivity", "Connect devices & network", "Device abilities & permissions", "Phone hardware tests", "Activity history", "Settings & models"};
-        String[] destinations = {"Devices", "Network", "Permissions", "Test", "History", "Settings"};
-        new AlertDialog.Builder(this).setTitle("More IPA tools").setItems(groups, (dialog, which) -> showPage(destinations[which])).setNegativeButton("Close", null).show();
-    }
-
     private void showPage(String page) {
         if ("Workspace".equals(page)) { showWorkspace(); return; }
+        // Simple mode hides the Advanced screens. They still exist — switch
+        // Advanced on in Settings to see them.
+        if (isSimpleMode() && ("Devices".equals(page) || "Network".equals(page) || "Permissions".equals(page) || "Test".equals(page) || "Models".equals(page) || "Voice".equals(page))) {
+            toast("That is in Advanced mode. Turn Advanced on in Settings to see it.");
+            page = "Settings";
+        }
+        // Batch 4 (item 35): Guest mode hides Memory, Tasks and My life
+        // from anyone else holding the phone.
+        if (IpaBatch4.isGuestMode(preferences) && ("Memory".equals(page) || "Tasks".equals(page) || "Life".equals(page))) { toast("Guest mode is on. Memory and Tasks are hidden — turn Guest mode off in Settings to see them."); page = "Home"; }
         // Continuous voice belongs to the Ask screen. Leaving Ask stops it, so
         // the mic never keeps listening on another screen.
         if (!"Ask".equals(page) && continuousListening) stopContinuousVoice();
         if (workspaceView != null) workspaceView.setVisibility(View.GONE);
         pageScroll.setVisibility(View.VISIBLE);
         currentPage = page; content.removeAllViews();
+        // A different accent colour for each main screen, so you know where
+        // you are by colour alone. Other screens use the theme colour.
+        if ("Ask".equals(page)) screenAccent = Color.rgb(255, 183, 77);
+        else if ("Memory".equals(page)) screenAccent = Color.rgb(116, 215, 180);
+        else if ("Tasks".equals(page)) screenAccent = Color.rgb(242, 166, 91);
+        else screenAccent = 0;
         updateNavigationSelection(page);
-        pageScroll.scrollTo(0, 0); content.setAlpha(0.86f); content.setRotationX(2.2f); content.setCameraDistance(dp(1200));
+        pageScroll.scrollTo(0, 0);
+        boolean reduceMotion = android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f;
+        if (!reduceMotion) { content.setAlpha(0.86f); content.setRotationX(2.2f); content.setCameraDistance(dp(1200)); }
         switch (page) {
             case "Ask": showAsk(); break;
             case "Memory": showMemory(); break;
             case "Tasks": showTasks(); break;
-            case "Devices": showDevices(); break;
             case "Network": showNetwork(); break;
             case "Permissions": showPermissions(); break;
             case "Test": showHardwareTests(); break;
             case "History": showHistory(); break;
             case "Voice": showVoice(); break;
             case "Models": showModelPicker(); break;
+            case "Life": showLife(); break;
             case "Settings": showSettings(); break;
             default: showHome(); break;
         }
-        content.animate().alpha(1f).rotationX(0f).setDuration(300).start();
+        if (!reduceMotion) content.animate().alpha(1f).rotationX(0f).setDuration(300).start(); else { content.setAlpha(1f); content.setRotationX(0f); }
         content.post(this::revealVisibleChildren);
     }
 
@@ -378,7 +464,28 @@ public final class MainActivity extends Activity {
 
     private void showHome() {
         title("IPA", "Your private assistant on this phone");
+        // Batch 2: Smart Home — one greeting, one most-important thing, and
+        // the morning briefing, instead of a long list of buttons.
+        card(IpaBatch2.greeting(), IpaBatch2.todaysFocus(store.list("task"), store.list("memory")));
+        card("Today's briefing", IpaBatch2.briefingText(store.list("task"), store.list("memory"), store.list("history")));
+        // Batch 4 (item 28): a model Ian often uses at this time of day.
+        // A suggestion only — IPA never switches models by itself.
+        String suggested = IpaBatch4.suggestProvider(preferences, preferences.getString("provider", "ollama"));
+        if (suggested != null) { card("Often used now", "You often use " + IpaBatch4.providerLabel(suggested) + " at this time of day. Tap below to use it."); Button useSuggested = button("Use " + IpaBatch4.providerLabel(suggested)); useSuggested.setOnClickListener(v -> { preferences.edit().putString("provider", suggested).apply(); toast("Model changed to " + IpaBatch4.providerLabel(suggested) + "."); showPage("Home"); }); content.addView(useSuggested, match()); }
+        card("Model in use", modelDotText());
         TextView state = body("THIS DEVICE · ANDROID NODE", MINT); state.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(state);
+        // Big Talk to IPA button: one large, obvious tap to start listening
+        // (same as the home-screen shortcut). Nothing listens until you tap.
+        Button talk = button("Talk to IPA"); talk.setTextSize(isNarrowScreen() ? 19 : 21); talk.setPadding(dp(12), dp(16), dp(12), dp(16)); talk.setOnClickListener(v -> startListeningFromHome()); content.addView(talk, match());
+        TextView quickLabel = body("Quick actions", MINT); quickLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(quickLabel);
+        LinearLayout quickRow = pairRow(); Button remember = button("Remember this"); remember.setOnClickListener(v -> quickRemember()); Button remind = button("Remind me"); remind.setOnClickListener(v -> quickRemind()); addToPairRow(quickRow, remember, remind); content.addView(quickRow, match());
+        Button callText = button("Call or text someone"); callText.setOnClickListener(v -> quickCallOrText()); content.addView(callText, match());
+        // Batch 4: My life (money, health, timer, translation) and the
+        // emergency button, right on Home.
+        LinearLayout lifeRow = pairRow(); Button myLife = button("My life"); myLife.setOnClickListener(v -> showPage("Life")); Button emergency = button("Emergency help"); emergency.setOnClickListener(v -> emergencyHelp()); addToPairRow(lifeRow, myLife, emergency); content.addView(lifeRow, match());
+        // Offline model status, without opening Settings. For Ollama IPA
+        // actually asks the model address if it answers.
+        homeModelStatus = body("Model: checking…", MUTED); content.addView(homeModelStatus, match()); refreshHomeModelStatus();
         card("Node status", deviceSummary());
         card("Local-first", "Memory and tasks stay on this phone. IPA works without the laptop. A local model is optional.");
         int memoryCount = store.list("memory").size(); int taskCount = store.list("task").size();
@@ -388,12 +495,150 @@ public final class MainActivity extends Activity {
         addToPairRow(workspaceActions, openMemory, openTasks); content.addView(workspaceActions, match());
         LinearLayout quickActions = pairRow(); Button ask = button("Ask IPA"); ask.setOnClickListener(v -> showPage("Ask")); Button camera = button("Camera"); camera.setOnClickListener(v -> chooseCamera());
         addToPairRow(quickActions, ask, camera); content.addView(quickActions, match());
-        Button startListening = button("Start listening"); startListening.setOnClickListener(v -> startListeningFromHome()); content.addView(startListening, match());
         String savedPhoto = preferences.getString("lastPhoto", "");
         if (!savedPhoto.isEmpty()) {
             File photo = new File(savedPhoto);
             if (photo.isFile()) { ImageView preview = new ImageView(this); preview.setAdjustViewBounds(true); preview.setMaxHeight(dp(280)); preview.setImageURI(Uri.fromFile(photo)); content.addView(preview, match()); card("Photo check", analyzePhoto(photo)); }
         }
+    }
+
+    // Home quick action: save a memory without opening Ask first.
+    private void quickRemember() {
+        EditText input = field("What should IPA remember?");
+        new AlertDialog.Builder(this).setTitle("Remember this").setView(input)
+            .setPositiveButton("Save", (dialog, which) -> { String value = input.getText().toString().trim(); if (value.isEmpty()) { toast("Type the note first."); return; } if (saveRecord("memory", value.length() > 48 ? value.substring(0, 48) : value, value)) toast("Saved on this phone."); })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    // Home quick action: type what to be reminded about, then pick a time.
+    private void quickRemind() {
+        EditText input = field("What should IPA remind you about?");
+        new AlertDialog.Builder(this).setTitle("Remind me").setMessage("Type the reminder, then pick when.").setView(input)
+            .setPositiveButton("Pick a time", (dialog, which) -> { String value = input.getText().toString().trim(); if (value.isEmpty()) { toast("Type the reminder first."); return; } long id = -1; try { id = store.add("task", value, ""); } catch (Exception error) { toast("The task could not be saved on this phone."); return; } pickReminderTime(id, value); })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    // Pick when a reminder should pop up: quick choices, or any date + time.
+    private void pickReminderTime(long taskId, String title) {
+        String[] choices = {"In 15 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 8:00", "Pick a date and time…"};
+        new AlertDialog.Builder(this).setTitle("When should IPA remind you?").setItems(choices, (dialog, which) -> {
+            Calendar when = Calendar.getInstance();
+            if (which == 0) when.add(Calendar.MINUTE, 15);
+            else if (which == 1) when.add(Calendar.HOUR_OF_DAY, 1);
+            else if (which == 2) when.add(Calendar.HOUR_OF_DAY, 3);
+            else if (which == 3) { when.add(Calendar.DAY_OF_YEAR, 1); when.set(Calendar.HOUR_OF_DAY, 8); when.set(Calendar.MINUTE, 0); when.set(Calendar.SECOND, 0); when.set(Calendar.MILLISECOND, 0); }
+            else { pickReminderDateTime(taskId, title); return; }
+            setTaskReminder(taskId, title, when.getTimeInMillis());
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickReminderDateTime(final long taskId, final String title) {
+        Calendar now = Calendar.getInstance();
+        new DatePickerDialog(this, (view, year, month, day) -> {
+            Calendar picked = Calendar.getInstance(); picked.set(year, month, day);
+            new TimePickerDialog(this, (timeView, hour, minute) -> {
+                picked.set(Calendar.HOUR_OF_DAY, hour); picked.set(Calendar.MINUTE, minute); picked.set(Calendar.SECOND, 0); picked.set(Calendar.MILLISECOND, 0);
+                if (picked.getTimeInMillis() <= System.currentTimeMillis()) { toast("Pick a time in the future."); return; }
+                setTaskReminder(taskId, title, picked.getTimeInMillis());
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    // Save the reminder time and set the alarm. If pop-up reminders are
+    // switched off in Android (Android 13+), say so plainly: the reminder
+    // still shows in Tasks and on Home instead of failing silently.
+    private void setTaskReminder(long taskId, String title, long whenMillis) {
+        store.setRemindAt(taskId, whenMillis);
+        ReminderReceiver.schedule(this, taskId, title, whenMillis);
+        String whenText = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(whenMillis));
+        if (!ReminderReceiver.notificationsAllowed(this)) toast("Reminder saved for " + whenText + ". Pop-up reminders are off in Android, so IPA will show it in Tasks instead — turn notifications on to get a pop-up.");
+        else toast("Reminder set for " + whenText + ".");
+        showPage("Tasks");
+    }
+
+    private void cancelTaskReminder(long taskId) { cancelTaskReminderSilent(taskId); toast("Reminder stopped. The task stays."); showPage("Tasks"); }
+    private void cancelTaskReminderSilent(long taskId) { store.setRemindAt(taskId, 0); ReminderReceiver.cancel(this, taskId); }
+
+    // Home quick action: call or text. IPA opens the phone's own dialer or
+    // contacts — you pick the person. IPA never reads your contacts itself.
+    private void quickCallOrText() {
+        new AlertDialog.Builder(this).setTitle("Call or text").setMessage("IPA opens the phone's dialer or contacts. You choose who to call or text — IPA does not read your contacts.")
+            .setPositiveButton("Call (dialer)", (dialog, which) -> { try { startActivity(new Intent(Intent.ACTION_DIAL)); } catch (Exception error) { toast("The dialer could not be opened."); } })
+            .setNeutralButton("Text (pick a contact)", (dialog, which) -> { try { Intent pick = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI); startActivityForResult(pick, CONTACT_PICK_REQUEST); } catch (Exception error) { toast("Contacts could not be opened."); } })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    // When IPA opens, check for reminders whose time has passed. With the
+    // notification permission they pop up; without it they stay visible in
+    // Tasks and IPA says so here instead of failing silently.
+    private void deliverDueReminders() {
+        List<String> due = store.dueReminders(System.currentTimeMillis());
+        if (due.isEmpty()) return;
+        boolean allowed = ReminderReceiver.notificationsAllowed(this);
+        for (String record : due) {
+            String[] parts = record.split("\\|", 3); long id = Long.parseLong(parts[0]); String title = parts.length > 1 ? parts[1] : "Reminder";
+            if (allowed) { ReminderReceiver.notifyTask(this, id, title); store.setRemindAt(id, 0); }
+        }
+        if (!allowed) toast("You have " + due.size() + (due.size() == 1 ? " reminder" : " reminders") + " waiting in Tasks — pop-up reminders are off in Android.");
+    }
+
+    // Home model status: one plain line, no need to open Settings. For the
+    // offline model (Ollama) IPA actually asks the model address if it
+    // answers; for an online model it just says which one is picked.
+    private void refreshHomeModelStatus() {
+        final TextView statusView = homeModelStatus;
+        if (statusView == null) return;
+        String provider = preferences.getString("provider", "ollama");
+        String model = preferences.getString("model", "qwen3:4b");
+        if (!"ollama".equals(provider)) { statusView.setText("Model: " + model + " (online — needs internet)"); return; }
+        statusView.setText("Ollama: checking…");
+        String endpoint = preferences.getString("endpoint", "http://127.0.0.1:11434");
+        worker.execute(() -> {
+            String message;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(endpoint.replaceAll("/+$", "") + "/api/tags").openConnection(); connection.setConnectTimeout(2500); connection.setReadTimeout(4000);
+                JSONArray models = new JSONObject(new String(connection.getInputStream().readAllBytes(), StandardCharsets.UTF_8)).optJSONArray("models"); connection.disconnect();
+                boolean found = false; if (models != null) for (int i = 0; i < models.length(); i++) if (model.equals(models.getJSONObject(i).optString("name", ""))) found = true;
+                message = found ? "Ollama: on — using " + model : "Ollama: on, but " + model + " is not running. Pick a running model in Settings.";
+            } catch (Exception error) { message = "Ollama: off — start Ollama, or check the model address in Settings."; }
+            String result = message;
+            runOnUiThread(() -> { if (homeModelStatus == statusView && "Home".equals(currentPage)) statusView.setText(result); });
+        });
+    }
+
+    // Backup: save a copy of Memory and Tasks as one file you can keep, and
+    // load it back on this phone or a new phone. The file is plain text, not
+    // locked — keep it somewhere safe. Uses Android's file picker, so IPA
+    // only touches the file you pick.
+    private void exportBackup() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT); intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, "ipa-backup-" + new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()) + ".json");
+            startActivityForResult(intent, EXPORT_REQUEST);
+        } catch (Exception error) { toast("Your phone could not open the file picker."); }
+    }
+
+    private void importBackup() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT); intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/json");
+            startActivityForResult(intent, IMPORT_REQUEST);
+        } catch (Exception error) { toast("Your phone could not open the file picker."); }
+    }
+
+    private String buildBackupJson() throws Exception {
+        JSONObject root = new JSONObject(); root.put("app", "IPA"); root.put("version", 1); root.put("exported_at", System.currentTimeMillis());
+        JSONArray records = new JSONArray();
+        for (String line : store.allRecords()) {
+            String[] parts = line.split("\u001f", 7);
+            JSONObject record = new JSONObject(); record.put("kind", parts[1]); record.put("title", parts[2]); record.put("body", parts[3]); record.put("done", "1".equals(parts[4])); record.put("remind_at", Long.parseLong(parts[5])); record.put("created_at", Long.parseLong(parts[6])); records.put(record);
+        }
+        root.put("records", records); return root.toString(2);
+    }
+
+    private String readAllText(InputStream in) throws Exception {
+        StringBuilder out = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) { String line; while ((line = reader.readLine()) != null) out.append(line).append("\n"); }
+        return out.toString();
     }
 
     private void showAsk() {
@@ -411,20 +656,23 @@ public final class MainActivity extends Activity {
         continuousButton = button("Continuous"); continuousButton.setOnClickListener(v -> toggleContinuousVoice()); content.addView(continuousButton, match()); syncContinuousButton();
         cloudConsent = new CheckBox(this); cloudConsent.setText("Let this message use the online model"); cloudConsent.setTextColor(MUTED); cloudConsent.setVisibility(isCloudProvider(preferences.getString("provider", "ollama")) ? View.VISIBLE : View.GONE); content.addView(cloudConsent, match());
         TextView chatStatus = body("", MUTED); chatStatus.setTag("ask-chat-status"); content.addView(chatStatus, match());
-        send.setOnClickListener(v -> { String message = input.getText().toString().trim(); if (!message.isEmpty()) { boolean cloud = isCloudProvider(preferences.getString("provider", "ollama")); if (cloud && (cloudConsent == null || !cloudConsent.isChecked())) { if (continuousProcessing) stopContinuousVoice(); chatStatus.setText("Let this message use the online model, then tap Send again. Your message is still here."); addChat(transcript, "IPA", "I’m ready to send this to your online model. Please approve it below and tap Send again."); return; } if (cloud && cloudConsent != null) cloudConsent.setChecked(false); input.setText(""); addChat(transcript, "You", message); saveRecord("history", "You asked", message); avatar("Thinking"); chatStatus.setText("IPA is asking your model…"); send.setEnabled(false); askIpa(message, (answer, failed) -> { send.setEnabled(true); chatStatus.setText(failed ? "Model did not answer. See the message above and check Settings → Models." : "Response ready."); addChat(transcript, "IPA", answer); saveRecord("history", "IPA replied", answer); avatar(failed ? "Warning" : "Success"); if (continuousProcessing) speakContinuousReply(answer, !cloud); }); } });
+        send.setOnClickListener(v -> { String message = input.getText().toString().trim(); if (!message.isEmpty()) { boolean cloud = isCloudProvider(preferences.getString("provider", "ollama")); if (cloud && (cloudConsent == null || !cloudConsent.isChecked())) { if (continuousProcessing) stopContinuousVoice(); chatStatus.setText("Let this message use the online model, then tap Send again. Your message is still here."); addChat(transcript, "IPA", "I’m ready to send this to your online model. Please approve it below and tap Send again."); return; } if (cloud && cloudConsent != null) cloudConsent.setChecked(false); input.setText(""); addChat(transcript, "You", message); saveRecord("history", "You asked", message); avatar("Thinking"); chatStatus.setText("IPA is asking your model…"); send.setEnabled(false); askIpa(message, (answer, failed) -> { send.setEnabled(true); chatStatus.setText(failed ? "Model did not answer. See the message above and check Settings." : "Response ready."); addChat(transcript, "IPA", answer); saveRecord("history", "IPA replied", answer); avatar(failed ? "Warning" : "Success"); speakReplyIfOn(answer); if (continuousProcessing) speakContinuousReply(answer, !cloud); }); } });
         input.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_SEND) { send.performClick(); return true; } return false; });
     }
 
     private void askIpa(String prompt, BiConsumer<String, Boolean> result) {
         String provider = preferences.getString("provider", "ollama");
+        // Batch 4 (item 28): remember which model is used at this time of
+        // day, so IPA can suggest it later. Counted once a day per model.
+        IpaBatch4.recordModelUse(preferences, provider);
         String endpoint = preferences.getString("endpoint", "http://127.0.0.1:11434");
         worker.execute(() -> {
             String answer; boolean failed = false;
             String model = preferences.getString("model", "qwen3:4b");
             try {
                 String apiKey = decryptSecret(preferences.getString("providerKey", ""));
-                if (model.isBlank()) throw new IllegalStateException("Choose or connect a model in Settings → Models first.");
-                if (isCloudProvider(provider) && apiKey.isBlank()) throw new IllegalStateException("Add the secret key in Settings → Models, then connect the model.");
+                if (model.isBlank()) throw new IllegalStateException("Choose or connect a model in Settings first.");
+                if (isCloudProvider(provider) && apiKey.isBlank()) throw new IllegalStateException("Add the secret key in Settings, then connect the model.");
                 if ("openai".equals(provider)) {
                     String address = endpoint.isBlank() ? "https://api.openai.com/v1/responses" : endpoint;
                     if (!address.endsWith("/responses")) address = address.replaceAll("/+$", "") + "/responses";
@@ -447,7 +695,7 @@ public final class MainActivity extends Activity {
                 }
             } catch (Exception error) {
                 String fallback = offlineAnswer(prompt);
-                if (fallback.startsWith("The local model did not answer")) { answer = provider + " at " + endpoint + ", model " + model + " did not reply. Check the model is running and the address is correct, then go to Settings > Models and tap Check this model works."; failed = true; }
+                if (fallback.startsWith("The local model did not answer")) { answer = provider + " at " + endpoint + ", model " + model + " did not reply. Check the model is running and the address is correct, then open Settings and tap Check this model works."; failed = true; }
                 else answer = fallback;
             }
             final String finalAnswer = answer; final boolean didFail = failed; runOnUiThread(() -> result.accept(finalAnswer, didFail));
@@ -478,6 +726,12 @@ public final class MainActivity extends Activity {
         card("Voice input", "Tap Voice on the Ask screen, speak, and your words appear as text. Tap Send to ask. If the phone's speech service needs the internet, IPA says so — it never fails silently.");
         card("Continuous voice", "Tap Continuous and keep talking. IPA answers out loud and listens again. Tap Continuous again to stop. Leaving the Ask screen stops it too.");
         card("Spoken replies", "Every IPA reply has a Speak answer button. " + (ttsReady ? "Speech output is ready on this phone." : "Speech output is not ready on this phone yet. Check Android's text-to-speech settings."));
+        // Batch 2 (item 11): voice replies — IPA reads its answers out loud
+        // after Ask, not text only. One clear on/off, default on.
+        Button voiceRepliesToggle = button(voiceRepliesOn() ? "Voice replies: On · Turn off" : "Voice replies: Off · Turn on");
+        voiceRepliesToggle.setOnClickListener(v -> { boolean next = !voiceRepliesOn(); preferences.edit().putBoolean("voiceRepliesOn", next).apply(); toast(next ? "Voice replies are on. IPA reads its answers out loud." : "Voice replies are off. Answers stay as text — the Speak answer button still works."); showPage("Voice"); });
+        content.addView(voiceRepliesToggle, match());
+        card("Voice replies", "When this is on, IPA reads every answer out loud after you ask. Turn it off any time — you can still tap Speak answer on any reply.");
         boolean micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         card("Microphone", "Android: " + (micGranted ? "Allowed." : "Not allowed yet.") + "\nIPA level: " + (ipaAllows("vision.status.read") ? "Interactive or higher — voice is allowed." : "See only — voice needs the Interactive level.") + "\nIf either one says no, voice stays off and typing still works.");
         if (!micGranted) { Button askMic = button("Allow microphone"); askMic.setOnClickListener(v -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION)); content.addView(askMic, match()); }
@@ -488,36 +742,151 @@ public final class MainActivity extends Activity {
 
     private void showMemory() {
         title("Memory", "Saved only on this phone.");
+        content.addView(searchField(), match());
         EditText note = field("A note to remember"); content.addView(note, match()); Button save = button("Save memory"); save.setOnClickListener(v -> { String value = note.getText().toString().trim(); if (!value.isEmpty() && saveRecord("memory", value.length() > 48 ? value.substring(0, 48) : value, value)) { note.setText(""); showPage("Memory"); } }); content.addView(save, match());
-        for (String record : store.list("memory")) { String[] parts = record.split("\\|", 4); card(parts.length > 1 ? parts[1] : "Memory", parts.length > 2 ? parts[2] : ""); long id = Long.parseLong(parts[0]); Button remove = button("Delete memory"); remove.setOnClickListener(v -> { store.remove(id); showPage("Memory"); }); content.addView(remove, match()); }
+        // Pinned memories stay at the top (item 14).
+        for (String record : IpaBatch2.sortPinnedFirst(store.list("memory"), preferences)) { String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); boolean pinned = IpaBatch2.isPinned(preferences, id); card((pinned ? "Pinned · " : "") + (parts.length > 1 ? parts[1] : "Memory"), parts.length > 2 ? parts[2] : ""); LinearLayout row = pairRow(); Button pin = button(pinned ? "Unpin" : "Pin to top"); pin.setOnClickListener(v -> { IpaBatch2.togglePin(preferences, id); showPage("Memory"); }); Button remove = button("Delete memory"); remove.setOnClickListener(v -> { store.remove(id); showPage("Memory"); }); addToPairRow(row, pin, remove); content.addView(row, match()); }
+    }
+
+    // One search box (item 10) that searches Memory, Tasks and History
+    // together. Shared by the Memory, Tasks and History screens.
+    private EditText searchField() {
+        EditText search = field("Search memories, tasks and history");
+        search.setSingleLine(true);
+        search.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_DONE) { String query = search.getText().toString().trim(); if (!query.isEmpty()) showSearchResults(query); return true; } return false; });
+        return search;
+    }
+
+    private void showSearchResults(String query) {
+        if (continuousListening) stopContinuousVoice();
+        if (workspaceView != null) workspaceView.setVisibility(View.GONE);
+        pageScroll.setVisibility(View.VISIBLE);
+        currentPage = "Search"; content.removeAllViews();
+        title("Search", "Results for \"" + query + "\" across memories, tasks and history.");
+        List<String> memories = IpaBatch2.searchRecords(store.list("memory"), query);
+        List<String> tasks = IpaBatch2.searchRecords(store.list("task"), query);
+        List<String> history = IpaBatch2.searchRecords(store.list("history"), query);
+        if (memories.isEmpty() && tasks.isEmpty() && history.isEmpty()) card("Nothing found", "No memories, tasks or history match \"" + query + "\". Try fewer words.");
+        for (String record : memories) { String[] parts = record.split("\\|", 4); card("Memory · " + (parts.length > 1 ? parts[1] : ""), parts.length > 2 ? parts[2] : ""); }
+        for (String record : tasks) { String[] parts = record.split("\\|", 4); card("Task · " + (parts.length > 1 ? parts[1] : ""), parts.length > 2 ? parts[2] : ""); }
+        for (String record : history) { String[] parts = record.split("\\|", 4); card("History · " + (parts.length > 1 ? parts[1] : ""), parts.length > 2 ? parts[2] : ""); }
+        Button back = button("Back to Home"); back.setOnClickListener(v -> showPage("Home")); content.addView(back, match());
+        content.setAlpha(1f); content.setRotationX(0f);
+        content.post(this::revealVisibleChildren);
     }
 
     private void showTasks() {
         title("Tasks", "Tasks saved only on this phone.");
+        content.addView(searchField(), match());
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            card("Pop-up reminders are off", "Android has not allowed IPA to pop up reminders yet. Reminders still save and still show here — they just will not pop up while the app is closed.");
+            Button allow = button("Allow pop-up reminders"); allow.setOnClickListener(v -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION)); content.addView(allow, match());
+        }
         EditText task = field("Add a task"); content.addView(task, match()); Button add = button("Add task"); add.setOnClickListener(v -> { String value = task.getText().toString().trim(); if (!value.isEmpty() && saveRecord("task", value, "")) showPage("Tasks"); }); content.addView(add, match());
-        for (String record : store.list("task")) { String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); String label = parts.length > 1 ? parts[1] : "Task"; boolean done = parts.length > 3 && "1".equals(parts[3]); card(done ? "Done" : "To do", label); if (!done) { Button complete = button("Mark complete"); complete.setOnClickListener(v -> { store.complete(id); showPage("Tasks"); }); content.addView(complete, match()); } }
-    }
-
-    private void showDevices() {
-        title("Devices", "This phone and what it can do.");
-        card("This phone", deviceSummary());
-        card("Phone role", "Mobile · Camera · Sensor · Compute when available");
-        Button network = button("Connect devices & network"); network.setOnClickListener(v -> showPage("Network")); content.addView(network, match());
-        Button health = button("Check phone hardware"); health.setOnClickListener(v -> showPage("Test")); content.addView(health, match());
+        for (String record : store.listTasks()) {
+            String[] parts = record.split("\\|", 5); long id = Long.parseLong(parts[0]); String label = parts.length > 1 ? parts[1] : "Task"; boolean done = parts.length > 3 && "1".equals(parts[3]); long remindAt = parts.length > 4 ? Long.parseLong(parts[4]) : 0;
+            String whenText = remindAt > 0 ? "\nReminds you: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(remindAt)) + (remindAt <= System.currentTimeMillis() && !done ? " (time passed — see it here)" : "") : "";
+            card(done ? "Done" : "To do", label + whenText);
+            if (!done) {
+                LinearLayout row = pairRow(); Button complete = button("Mark complete"); complete.setOnClickListener(v -> { cancelTaskReminderSilent(id); store.complete(id); showPage("Tasks"); }); Button remind = button(remindAt > 0 ? "Change reminder" : "Remind me at a time"); remind.setOnClickListener(v -> pickReminderTime(id, label)); addToPairRow(row, complete, remind); content.addView(row, match());
+                if (remindAt > 0) { Button stop = button("Stop this reminder"); stop.setOnClickListener(v -> cancelTaskReminder(id)); content.addView(stop, match()); }
+            }
+        }
     }
 
     // Phase 3: Connect devices & network. Three separate choices, each off until
     // Ian turns it on. Nothing here switches on by itself, and turning one on
     // never turns on another. Fallback order when IPA needs a model or a linked
     // device: this phone first, then home network, then Tailscale, then offline.
+    // Batch 4 (items 29-33): My life — study timer, money, health and
+    // offline translation. Everything here is typed in by Ian and saved
+    // only on this phone. Nothing is sent anywhere.
+    private void showLife() {
+        title("My life", "Money, health, study timer and translation — all on this phone.");
+        addSectionHeading("Study timer");
+        card("Study timer", "25 minutes of study, 5 minutes of rest, or 15 minutes of study. When the time is done, IPA pops a reminder.");
+        studyTimerView = body("No timer running.", MUTED); content.addView(studyTimerView, match());
+        LinearLayout timerRow = pairRow(); Button study25 = button("25 min study"); study25.setOnClickListener(v -> startStudyTimer(25)); Button rest5 = button("5 min rest"); rest5.setOnClickListener(v -> startStudyTimer(5)); addToPairRow(timerRow, study25, rest5); content.addView(timerRow, match());
+        LinearLayout timerRow2 = pairRow(); Button study15 = button("15 min study"); study15.setOnClickListener(v -> startStudyTimer(15)); Button stopTimer = button("Stop timer"); stopTimer.setOnClickListener(v -> { if (studyTimer != null) studyTimer.cancel(); studyTimer = null; if (studyTimerView != null) studyTimerView.setText("Timer stopped."); toast("Timer stopped."); }); addToPairRow(timerRow2, study15, stopTimer); content.addView(timerRow2, match());
+        addSectionHeading("Money");
+        card("Money", IpaBatch4.moneySummary(store.list("money")));
+        EditText moneyAmount = field("Amount, e.g. 500"); content.addView(moneyAmount, match());
+        EditText moneyLabel = field("What was it? e.g. Fiverr"); content.addView(moneyLabel, match());
+        LinearLayout moneyRow = pairRow(); Button moneyIn = button("Money in"); moneyIn.setOnClickListener(v -> addMoney(moneyAmount, moneyLabel, true)); Button moneyOut = button("Money out"); moneyOut.setOnClickListener(v -> addMoney(moneyAmount, moneyLabel, false)); addToPairRow(moneyRow, moneyIn, moneyOut); content.addView(moneyRow, match());
+        int shown = 0;
+        for (String record : store.list("money")) { if (shown >= 10) break; String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); card((parts.length > 1 ? parts[1] : "Money"), parts.length > 2 ? parts[2] : ""); Button remove = button("Delete"); remove.setOnClickListener(v -> { store.remove(id); showPage("Life"); }); content.addView(remove, match()); shown++; }
+        addSectionHeading("Health");
+        card("Health", IpaBatch4.healthSummary(store.list("health")));
+        Spinner healthType = new Spinner(this); String[] healthTypes = {"Sleep (hours)", "Water (glasses)", "Exercise (minutes)"}; healthType.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, healthTypes)); content.addView(healthType, match());
+        EditText healthValue = field("How much? e.g. 7"); content.addView(healthValue, match());
+        Button healthSave = button("Save health note"); healthSave.setOnClickListener(v -> { String value = healthValue.getText().toString().trim(); if (value.isEmpty()) { toast("Type the number first."); return; } String[] kinds = {"Sleep", "Water", "Exercise"}; String kind = kinds[healthType.getSelectedItemPosition()]; if (saveRecord("health", kind, value)) { healthValue.setText(""); showPage("Life"); } }); content.addView(healthSave, match());
+        shown = 0;
+        for (String record : store.list("health")) { if (shown >= 10) break; String[] parts = record.split("\\|", 4); long id = Long.parseLong(parts[0]); card((parts.length > 1 ? parts[1] : "Health"), parts.length > 2 ? parts[2] : ""); Button remove = button("Delete"); remove.setOnClickListener(v -> { store.remove(id); showPage("Life"); }); content.addView(remove, match()); shown++; }
+        addSectionHeading("Translate (offline, basic)");
+        card("Translate", "Basic word translation from a small list built into IPA. It works without internet, but it is not full AI translation — words it does not know are left as they are.");
+        EditText translateInput = field("Type words to translate"); translateInput.setSingleLine(false); translateInput.setMinLines(2); content.addView(translateInput, match());
+        final boolean[] swToEn = new boolean[]{true};
+        Button direction = button("Swahili → English"); direction.setOnClickListener(v -> { swToEn[0] = !swToEn[0]; direction.setText(swToEn[0] ? "Swahili → English" : "English → Swahili"); }); content.addView(direction, match());
+        TextView translateResult = body("", TEXT); content.addView(translateResult, match());
+        Button translateGo = button("Translate"); translateGo.setOnClickListener(v -> { String text = translateInput.getText().toString().trim(); if (text.isEmpty()) { toast("Type something first."); return; } String[] done = IpaBatch4.translate(text, swToEn[0]); translateResult.setText(done[0] + "\n\n" + done[1]); }); content.addView(translateGo, match());
+        addSectionHeading("Voice note");
+        card("Voice note", "Speak a note and IPA writes it into Memory. It uses the phone's speech service, like Voice on the Ask screen.");
+        Button voiceNote = button("Record a voice note"); voiceNote.setOnClickListener(v -> startVoiceNote()); content.addView(voiceNote, match());
+    }
+
+    private void addMoney(EditText amountField, EditText labelField, boolean in) {
+        String amountText = amountField.getText().toString().trim();
+        String label = labelField.getText().toString().trim();
+        if (amountText.isEmpty() || label.isEmpty()) { toast("Type the amount and what it was first."); return; }
+        long amount;
+        try { amount = Long.parseLong(amountText.replace(",", "")); } catch (NumberFormatException error) { toast("The amount must be a number, e.g. 500."); return; }
+        if (amount <= 0) { toast("The amount must be more than zero."); return; }
+        if (saveRecord("money", label, (in ? "+" : "-") + amount)) { amountField.setText(""); labelField.setText(""); showPage("Life"); }
+    }
+
+    private void startStudyTimer(int minutes) {
+        if (studyTimer != null) studyTimer.cancel();
+        long total = minutes * 60L * 1000L;
+        studyTimer = new CountDownTimer(total, 1000) {
+            public void onTick(long left) { if (studyTimerView != null) studyTimerView.setText("Time left: " + IpaBatch4.formatRemaining(left)); }
+            public void onFinish() { if (studyTimerView != null) studyTimerView.setText("Time is done."); toast("Study time is done."); ReminderReceiver.notifyTask(MainActivity.this, 987654, "Study time is done — take a break."); }
+        }.start();
+        if (studyTimerView != null) studyTimerView.setText("Time left: " + IpaBatch4.formatRemaining(total));
+        toast(minutes + " minute timer started.");
+    }
+
+    // Batch 4 (item 30): record a voice note with the phone's speech
+    // service, then save the words as a memory.
+    private void startVoiceNote() {
+        if (!ipaAllows("vision.status.read")) { askIpaLevel("interactive", "voice notes", this::startVoiceNote); return; }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("No speech recognition service is available on this phone."); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Allow the microphone in Android settings first — tap Voice on the Ask screen once to allow it."); return; }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-KE"); intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        try { startActivityForResult(intent, VOICE_NOTE_REQUEST); } catch (Exception e) { toast("No speech recognition service is available on this phone."); }
+    }
+
+    // Batch 4 (item 34): emergency help. The contact is Ian's own choice,
+    // saved in Settings. Nothing is sent by itself — this opens a text
+    // message Ian can read and send, or the dialer to call.
+    private void emergencyHelp() {
+        String name = preferences.getString("emergencyName", "");
+        String phone = preferences.getString("emergencyPhone", "");
+        if (phone.isBlank()) { toast("No emergency contact yet. Choose one in Settings first."); showPage("Settings"); return; }
+        String who = name.isBlank() ? phone : name;
+        new AlertDialog.Builder(this).setTitle("Emergency help").setMessage("Contact " + who + "? IPA opens the message or the dialer — you send it or make the call. IPA never sends anything by itself.")
+            .setPositiveButton("Call " + who, (dialog, which) -> { try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))); } catch (Exception error) { toast("The dialer could not be opened."); } })
+            .setNeutralButton("Text " + who, (dialog, which) -> { try { Intent text = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(phone))); text.putExtra("sms_body", IpaBatch4.emergencyText()); startActivity(text); } catch (Exception error) { toast("Messages could not be opened."); } })
+            .setNegativeButton("Cancel", null).show();
+    }
+
     private void showNetwork() {
-        title("Connect devices", "Nothing here turns on by itself. You choose each one.");
+        if (!inSettingsSection) title("Connect devices", "Nothing here turns on by itself. You choose each one.");
         networkStatus = body(connectionStatusText(), TEXT); networkStatus.setPadding(dp(12), dp(10), dp(12), dp(10)); networkStatus.setBackground(background(SURFACE, 18)); content.addView(networkStatus, match());
         card("How IPA connects", "IPA tries first: this phone, then your home network, then Tailscale, then offline. If one way fails, IPA tells you — it never jumps to the internet on its own.");
-        card("1 · Use laptop internet (Tailscale)", "Your phone uses your laptop's internet from anywhere, through Tailscale. The laptop must stay on and awake, and your phone's internet will be slower. IPA cannot switch Tailscale on by itself: install Tailscale on this phone, make the laptop an exit node, approve it, then pick the laptop in the Tailscale app.");
+        card("1 · Use laptop internet (Tailscale)", "Your phone uses your laptop's internet from anywhere, through Tailscale. The laptop must stay on and awake, and your phone's internet will be slower. IPA cannot switch Tailscale on by itself: install Tailscale on this phone, make the laptop share its internet, approve it, then pick the laptop in the Tailscale app.");
         boolean exitOn = preferences.getBoolean("exitNodeOn", false);
         Button exitToggle = button(exitOn ? "Laptop internet: On · Turn off" : "Laptop internet: Off · Turn on");
-        exitToggle.setOnClickListener(v -> { boolean next = !preferences.getBoolean("exitNodeOn", false); preferences.edit().putBoolean("exitNodeOn", next).apply(); auditPermission(next ? "laptop internet (Tailscale) turned on" : "laptop internet (Tailscale) turned off"); toast(next ? "Laptop internet is on in IPA. Also pick the laptop as exit node in the Tailscale app." : "Laptop internet is off. Your phone uses its own connection again."); showPage("Network"); });
+        exitToggle.setOnClickListener(v -> { boolean next = !preferences.getBoolean("exitNodeOn", false); preferences.edit().putBoolean("exitNodeOn", next).apply(); auditPermission(next ? "laptop internet (Tailscale) turned on" : "laptop internet (Tailscale) turned off"); toast(next ? "Laptop internet is on in IPA. Also pick the laptop in the Tailscale app." : "Laptop internet is off. Your phone uses its own connection again."); refreshCurrent(); });
         content.addView(exitToggle, match());
         card("2 · Link workspaces (phone and laptop)", "See the laptop workspace from this phone, and this phone's workspace from the laptop. This gives access to your own workspace only — it does not give IPA any new abilities. You can turn the link off any time.");
         EditText laptopAddress = field("Laptop address · for example http://100.64.1.1:3114");
@@ -525,16 +894,16 @@ public final class MainActivity extends Activity {
         boolean linkOn = preferences.getBoolean("linkWorkspaceOn", false);
         Button linkToggle = button(linkOn ? "Workspace link: On · Turn off" : "Save and turn on workspace link");
         linkToggle.setOnClickListener(v -> {
-            if (linkOn) { preferences.edit().putBoolean("linkWorkspaceOn", false).apply(); auditPermission("workspace link turned off"); toast("Workspace link is off."); showPage("Network"); return; }
+            if (linkOn) { preferences.edit().putBoolean("linkWorkspaceOn", false).apply(); auditPermission("workspace link turned off"); toast("Workspace link is off."); refreshCurrent(); return; }
             String address = laptopAddress.getText().toString().trim().replaceAll("/+$", "");
             if (address.isBlank() || !isAllowedOllamaAddress(address) && !address.startsWith("http://127.0.0.1:") && !address.startsWith("http://localhost:")) { toast("Type the laptop address first. Use the laptop over USB, your home network, or Tailscale (100.x.x.x)."); return; }
-            preferences.edit().putString("laptopAddress", address).putBoolean("linkWorkspaceOn", true).apply(); auditPermission("workspace link turned on to " + address); toast("Workspace link saved. Tap Workspace to open the laptop workspace."); showPage("Network");
+            preferences.edit().putString("laptopAddress", address).putBoolean("linkWorkspaceOn", true).apply(); auditPermission("workspace link turned on to " + address); toast("Workspace link saved. Tap Workspace to open the laptop workspace."); refreshCurrent();
         });
         content.addView(linkToggle, match());
         Button checkLink = button("Check the laptop link"); checkLink.setOnClickListener(v -> checkLaptopLink()); content.addView(checkLink, match());
         card("3 · Device abilities", "What IPA may do on your devices. Android and IPA must both say yes. Nothing is allowed by installing the app, by linking, or by using the laptop internet.");
-        Button abilities = button("Open device abilities"); abilities.setOnClickListener(v -> showPage("Permissions")); content.addView(abilities, match());
-        card("Your level now", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevel() + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()]);
+        if (!inSettingsSection) { Button abilities = button("Open device abilities"); abilities.setOnClickListener(v -> showPage("Permissions")); content.addView(abilities, match()); }
+        card("Your level now", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevelName(ipaLevel()) + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()]);
     }
 
     private String connectionStatusText() {
@@ -569,18 +938,18 @@ public final class MainActivity extends Activity {
     // levels and are asked for separately. Location, contacts, messages and call
     // history are never asked for.
     private void showPermissions() {
-        title("Device abilities", "Two locks. Android and IPA must both say yes.");
+        if (!inSettingsSection) title("Device abilities", "Two locks. Android and IPA must both say yes.");
         card("Android — what this phone allows", "Android asks at the moment IPA needs it. If you say no, that ability stays off and the rest of IPA keeps working.");
         permissionRow("Microphone", Manifest.permission.RECORD_AUDIO, "Voice input and continuous voice.", CONTINUOUS_VOICE_PERMISSION);
         permissionRow("Camera", Manifest.permission.CAMERA, "Photos you take with IPA.", CAMERA_REQUEST);
         permissionRow("Bluetooth", Manifest.permission.BLUETOOTH_CONNECT, "Seeing paired Bluetooth devices.", BLUETOOTH_PERMISSION);
         card("Internet", "Always on — needed to reach a model. This is a normal Android permission with no pop-up.");
         card("IPA never asks for", "Location · Contacts · Messages · Call history. None of these are needed, and none are requested.");
-        card("IPA level for this phone", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevel() + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()] + "\nDefault for every device is See only. Raising a level is your choice, per device, and it is written down below.");
+        card("IPA level for this phone", ipaRevoked() ? "All access stopped. IPA can do nothing on this phone until you allow it again." : "Level: " + ipaLevelName(ipaLevel()) + " — " + IPA_LEVEL_TEXT[ipaLevelIndex()] + "\nDefault for every device is See only. Raising a level is your choice, per device, and it is written down below.");
         for (int i = 0; i < IPA_LEVELS.length; i++) {
             String level = IPA_LEVELS[i];
-            card("Level " + (i + 1) + " · " + level, IPA_LEVEL_TEXT[i]);
-            if (!level.equals(ipaLevel()) || ipaRevoked()) { Button allow = button("Allow " + level + " on this phone"); final String chosen = level; allow.setOnClickListener(v -> confirmIpaLevel(chosen, null)); content.addView(allow, match()); }
+            card("Level " + (i + 1) + " · " + IPA_LEVEL_NAMES[i], IPA_LEVEL_TEXT[i]);
+            if (!level.equals(ipaLevel()) || ipaRevoked()) { Button allow = button("Allow " + IPA_LEVEL_NAMES[i] + " on this phone"); final String chosen = level; allow.setOnClickListener(v -> confirmIpaLevel(chosen, null)); content.addView(allow, match()); }
             else { TextView inUse = body("In use now.", MINT); content.addView(inUse); }
         }
         card("What each level lets IPA do", abilityTable());
@@ -588,7 +957,7 @@ public final class MainActivity extends Activity {
         revoke.setOnClickListener(v -> {
             if (ipaRevoked()) { preferences.edit().putBoolean("ipa_revoked", false).apply(); auditPermission("access restored after stop"); toast("Access is allowed again at level " + ipaLevel() + "."); }
             else { preferences.edit().putBoolean("ipa_revoked", true).apply(); auditPermission("ALL access stopped (revoked)"); toast("All access stopped. IPA can do nothing on this phone now."); }
-            showPage("Permissions");
+            refreshCurrent();
         });
         content.addView(revoke, match());
         String audit = preferences.getString("perm_audit", "");
@@ -648,16 +1017,16 @@ public final class MainActivity extends Activity {
 
     private void confirmIpaLevel(String level, Runnable after) {
         new AlertDialog.Builder(this)
-            .setTitle("Allow " + level + " on this phone?")
-            .setMessage(IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)] + "\n\nYou can stop all access any time in Connect devices → Device abilities.")
-            .setPositiveButton("Allow", (dialog, which) -> { setIpaLevel(level); toast("Level " + level + " allowed on this phone."); if (after != null) after.run(); else showPage("Permissions"); })
+            .setTitle("Allow " + ipaLevelName(level) + " on this phone?")
+            .setMessage(IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)] + "\n\nYou can stop all access any time in Settings → Device abilities.")
+            .setPositiveButton("Allow", (dialog, which) -> { setIpaLevel(level); toast("Level " + ipaLevelName(level) + " allowed on this phone."); if (after != null) after.run(); else refreshCurrent(); })
             .setNegativeButton("Not now", null).show();
     }
 
     private void askIpaLevel(String level, String what, Runnable after) {
         new AlertDialog.Builder(this)
             .setTitle("IPA needs your OK")
-            .setMessage("To use " + what + ", allow level " + level + " on this phone. " + IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)])
+            .setMessage("To use " + what + ", allow " + ipaLevelName(level) + " on this phone. " + IPA_LEVEL_TEXT[java.util.Arrays.asList(IPA_LEVELS).indexOf(level)])
             .setPositiveButton("Allow " + level, (dialog, which) -> { setIpaLevel(level); if (after != null) after.run(); })
             .setNegativeButton("Not now", (dialog, which) -> toast("That stays off. The rest of IPA keeps working."))
             .show();
@@ -665,6 +1034,7 @@ public final class MainActivity extends Activity {
 
     private void showHistory() {
         title("Recent actions", "Your past questions and answers, saved only on this phone.");
+        content.addView(searchField(), match());
         List<String> history = store.list("history");
         if (history.isEmpty()) card("Nothing yet", "Your questions and IPA replies will appear here.");
         for (String record : history) {
@@ -676,7 +1046,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showHardwareTests() {
-        title("Device tests", "Tests run only when you tap them. Android may ask for permission first.");
+        if (!inSettingsSection) title("Device tests", "Tests run only when you tap them. Android may ask for permission first.");
         String cameraSummary = "Camera information is not available.";
         try {
             CameraManager manager = getSystemService(CameraManager.class); List<String> cameras = new ArrayList<>();
@@ -696,20 +1066,101 @@ public final class MainActivity extends Activity {
         card("Bluetooth", bluetoothStatus);
         Button paired = button("Check paired devices"); paired.setOnClickListener(v -> showPairedBluetooth()); content.addView(paired, match());
         Button bluetooth = button("Open Bluetooth settings"); bluetooth.setOnClickListener(v -> { try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (Exception error) { toast("Bluetooth settings could not be opened."); } }); content.addView(bluetooth, match());
-        Button refresh = button("Refresh hardware status"); refresh.setOnClickListener(v -> showPage("Test")); content.addView(refresh, match());
+        Button refresh = button("Refresh hardware status"); refresh.setOnClickListener(v -> refreshCurrent()); content.addView(refresh, match());
     }
 
+    // Settings is now the one place for everything: the old scattered More
+    // menu (Devices, Tests, History, Settings) is gone. History lives in
+    // Workspace ("See recent actions"). Device tests are the last section
+    // here. Simple mode shows only the basics; Advanced shows everything.
     private void showSettings() {
-        title("Settings", "Models and phone settings.");
-        Button chooseModel = button("Choose a model"); chooseModel.setOnClickListener(v -> showPage("Models")); content.addView(chooseModel, match());
-        Button voiceSettings = button("Voice settings"); voiceSettings.setOnClickListener(v -> showPage("Voice")); content.addView(voiceSettings, match());
-        TextView themeLabel = body("Appearance", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
-        Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass", "Nyumbani \u00b7 Safari"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled", "nyumbani").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled", "nyumbani"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
+        title("Settings", "One place for everything in IPA.");
+        inSettingsSection = true;
+        card(isSimpleMode() ? "Simple mode is on" : "Advanced mode is on", isSimpleMode() ? "You see the basics: Ask, Memory, Tasks and Home. Turn Advanced on to see models, devices and tests." : "You see everything: models, devices, tests and what IPA may do.");
+        Button modeToggle = button(isSimpleMode() ? "Show everything (Advanced mode)" : "Back to Simple mode");
+        modeToggle.setOnClickListener(v -> { boolean nextSimple = !isSimpleMode(); preferences.edit().putBoolean("simpleMode", nextSimple).apply(); rebuildNavigation(); toast(nextSimple ? "Simple mode is on. Only the basics are shown." : "Advanced mode is on. Everything is shown."); showPage("Settings"); });
+        content.addView(modeToggle, match());
+        addSectionHeading("Appearance");
+        TextView themeLabel = body("Theme", MINT); themeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(themeLabel);
+        Spinner theme = new Spinner(this); String[] themes = {"Forest glass", "Arctic glass", "Graphite glass", "AMOLED glass", "Nyumbani \u00b7 Safari"}; theme.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes)); String savedTheme = preferences.getString("theme", "forest"); theme.setSelection(java.util.Arrays.asList("forest", "arctic", "graphite", "amoled", "nyumbani").indexOf(savedTheme)); theme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String[] keys = {"forest", "arctic", "graphite", "amoled", "nyumbani"}; String next = keys[position]; if (!next.equals(preferences.getString("theme", "forest"))) { preferences.edit().putString("theme", next).putString("themeMode", "manual").apply(); applyTheme(next); showPage("Settings"); } } }); content.addView(theme, match());
+        // Batch 2 (item 15): automatic theme — dark AMOLED at night or when
+        // battery saver is on, your picked theme in the day. Manual pick wins.
+        Spinner themeMode = new Spinner(this); String[] themeModes = {"Theme: I choose", "Theme: Automatic (dark at night)"}; themeMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themeModes)); themeMode.setSelection("auto".equals(preferences.getString("themeMode", "manual")) ? 1 : 0); themeMode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String mode = position == 1 ? "auto" : "manual"; if (!mode.equals(preferences.getString("themeMode", "manual"))) { preferences.edit().putString("themeMode", mode).apply(); applyTheme(resolveTheme()); toast(mode.equals("auto") ? "Automatic theme is on: dark at night or when battery saver is on." : "You choose the theme."); showPage("Settings"); } } }); content.addView(themeMode, match());
         Button flagToggle = button(flagOn() ? "Kenya flag: On \u00b7 Turn off" : "Kenya flag: Off \u00b7 Turn on");
         flagToggle.setOnClickListener(v -> { boolean next = !flagOn(); preferences.edit().putBoolean("kenyaFlagOn", next).apply(); updateBackgroundOverlay(); toast(next ? "Kenya flag is on. It waves at the top of the screen on every theme." : "Kenya flag is off."); showPage("Settings"); });
         content.addView(flagToggle, match());
         card("Kenya flag", "A waving Kenya flag, almost see-through, at the top quarter of the screen. It stays on every theme until you turn it off here.");
-        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · Termux or linked laptop", "OpenAI API", "Google Gemini API", "OpenRouter API"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini", "openrouter"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
+        Button bigTextToggle = button(isBigText() ? "Big text: On \u00b7 Turn off" : "Big text: Off \u00b7 Turn on");
+        bigTextToggle.setOnClickListener(v -> { boolean next = !isBigText(); preferences.edit().putBoolean("bigText", next).apply(); toast(next ? "Big text is on." : "Big text is off."); showPage("Settings"); });
+        content.addView(bigTextToggle, match());
+        // Face avatar: Ian's own face (animated) or the beaver. Default face.
+        TextView avatarLabel = body("Avatar", MINT); avatarLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(avatarLabel);
+        card("Avatar", "Your face is the IPA avatar. It blinks while idle, leans in while listening, and moves while speaking. Pick the beaver instead any time.");
+        Spinner avatarPick = new Spinner(this); String[] avatarLabels = {"My face (animated)", "Beaver"}; avatarPick.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, avatarLabels)); avatarPick.setSelection(avatarIsFace() ? 0 : 1); avatarPick.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { public void onNothingSelected(android.widget.AdapterView<?> parent) { } public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { String next = position == 1 ? "beaver" : "face"; if (!next.equals(preferences.getString("avatarStyle", "face"))) { preferences.edit().putString("avatarStyle", next).apply(); toast(next.equals("face") ? "Avatar is your face." : "Avatar is the beaver."); showPage("Settings"); } } }); content.addView(avatarPick, match());
+        addBackupSection();
+        addBatch4SafetySection();
+        addSecondDeviceSyncSection();
+        if (isSimpleMode()) { card("More in Advanced mode", "Models, Connect devices, device abilities and device tests live here too, in Advanced mode. Tap \"Show everything\" above to see them."); inSettingsSection = false; return; }
+        addModelSection();
+        addSectionHeading("Connect devices");
+        showNetwork();
+        addSectionHeading("Device abilities");
+        showPermissions();
+        card("This phone", deviceSummary());
+        addSectionHeading("Device tests");
+        showHardwareTests();
+        inSettingsSection = false;
+    }
+
+    // Batch 4 (items 34, 35, 37): emergency contact, guest mode, monthly PDF.
+    private void addBatch4SafetySection() {
+        addSectionHeading("Safety");
+        String emergencyName = preferences.getString("emergencyName", "");
+        String emergencyPhone = preferences.getString("emergencyPhone", "");
+        card("Emergency contact", emergencyPhone.isBlank() ? "No emergency contact yet. Pick someone you trust — the button only opens a message for you to send, or the dialer to call. IPA never sends anything by itself." : "Emergency contact: " + (emergencyName.isBlank() ? emergencyPhone : emergencyName + " · " + emergencyPhone) + ". The button only opens a message for you to send, or the dialer to call.");
+        LinearLayout emergencyRow = pairRow(); Button pickEmergency = button("Choose emergency contact"); pickEmergency.setOnClickListener(v -> { try { Intent pick = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI); startActivityForResult(pick, EMERGENCY_PICK_REQUEST); } catch (Exception error) { toast("Contacts could not be opened."); } }); Button clearEmergency = button("Remove contact"); clearEmergency.setOnClickListener(v -> { preferences.edit().remove("emergencyName").remove("emergencyPhone").apply(); toast("Emergency contact removed."); showPage("Settings"); }); addToPairRow(emergencyRow, pickEmergency, clearEmergency); content.addView(emergencyRow, match());
+        card("Guest mode", IpaBatch4.isGuestMode(preferences) ? "Guest mode is ON. Memory, Tasks and My life are hidden from anyone holding this phone." : "Guest mode is off. Turn it on before handing the phone to someone else — Memory, Tasks and My life are hidden. It hides things, it does not lock the phone.");
+        Button guestToggle = button(IpaBatch4.isGuestMode(preferences) ? "Turn Guest mode off" : "Turn Guest mode on");
+        guestToggle.setOnClickListener(v -> { if (IpaBatch4.isGuestMode(preferences)) askGuestCode(); else turnGuestModeOn(); });
+        content.addView(guestToggle, match());
+        card("Monthly report (PDF)", "Memories, tasks, money and health as one simple PDF for the month. Made on this phone, saved where you choose.");
+        Button report = button("Save monthly report (PDF)"); report.setOnClickListener(v -> { try { Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT); intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/pdf"); intent.putExtra(Intent.EXTRA_TITLE, "ipa-report-" + new SimpleDateFormat("yyyyMM", Locale.US).format(new Date()) + ".pdf"); startActivityForResult(intent, PDF_REQUEST); } catch (Exception error) { toast("Your phone could not open the file picker."); } }); content.addView(report, match());
+    }
+
+    private void turnGuestModeOn() {
+        if (!IpaBatch4.guestCodeSet(preferences)) {
+            EditText code = field("Set a 4-digit code to turn Guest mode off"); code.setInputType(18);
+            new AlertDialog.Builder(this).setTitle("Guest mode code").setMessage("Set a 4-digit code. You need it to turn Guest mode off again.").setView(code)
+                .setPositiveButton("Turn Guest mode on", (dialog, which) -> { String value = code.getText().toString().trim(); if (value.length() != 4) { toast("The code must be 4 digits."); return; } preferences.edit().putString("guestCode", value).putBoolean("guestMode", true).apply(); toast("Guest mode is on."); showPage("Settings"); })
+                .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        preferences.edit().putBoolean("guestMode", true).apply(); toast("Guest mode is on."); showPage("Settings");
+    }
+
+    private void askGuestCode() {
+        EditText code = field("4-digit Guest mode code"); code.setInputType(18);
+        new AlertDialog.Builder(this).setTitle("Turn Guest mode off").setMessage("Type the 4-digit code you set.").setView(code)
+            .setPositiveButton("Turn off", (dialog, which) -> { if (code.getText().toString().trim().equals(preferences.getString("guestCode", ""))) { preferences.edit().putBoolean("guestMode", false).apply(); toast("Guest mode is off."); showPage("Settings"); } else toast("That code is not right."); })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    // Backup section (shown in Simple and Advanced): save a copy of Memory
+    // and Tasks, or load one back.
+    private void addBackupSection() {
+        addSectionHeading("Save a copy (backup)");
+        card("Save a copy of Memory and Tasks", "Save everything as one file, then load it back on this phone or a new phone. The file is plain text, not locked — keep it somewhere safe.");
+        LinearLayout row = pairRow(); Button export = button("Save a backup file"); export.setOnClickListener(v -> exportBackup()); Button importButton = button("Load a backup file"); importButton.setOnClickListener(v -> importBackup()); addToPairRow(row, export, importButton); content.addView(row, match());
+    }
+
+    // Model settings (Advanced only): where the model comes from, which one,
+    // and the secret key. Plain words: "secret key", not "API key";
+    // "where the model lives", not "endpoint".
+    private void addModelSection() {
+        addSectionHeading("Model");
+        Button chooseModel = button("Choose a model"); chooseModel.setOnClickListener(v -> showPage("Models")); content.addView(chooseModel, match());
+        Button voiceSettings = button("Voice settings"); voiceSettings.setOnClickListener(v -> showPage("Voice")); content.addView(voiceSettings, match());
+        Spinner provider = new Spinner(this); String[] providerLabels = {"Ollama · on this phone or laptop", "OpenAI (online)", "Google Gemini (online)", "OpenRouter (online)"}; provider.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerLabels)); String[] providerKeys = {"ollama", "openai", "gemini", "openrouter"}; String savedProvider = preferences.getString("provider", "ollama"); provider.setSelection(java.util.Arrays.asList(providerKeys).indexOf(savedProvider)); content.addView(provider, match());
         AutoCompleteTextView endpoint = new AutoCompleteTextView(this); endpoint.setSingleLine(true); endpoint.setHint("Where the model lives · leave blank for the usual one"); endpoint.setText(preferences.getString("endpoint", "http://127.0.0.1:11434")); content.addView(endpoint, match());
         AutoCompleteTextView model = new AutoCompleteTextView(this); model.setSingleLine(true); model.setThreshold(0); model.setHint("Pick a model from the list below"); model.setText(preferences.getString("model", "qwen3:4b")); content.addView(model, match());
         EditText apiKey = field("Secret key · kept locked on this phone"); apiKey.setInputType(129); content.addView(apiKey, match());
@@ -720,8 +1171,6 @@ public final class MainActivity extends Activity {
         Button test = button("Check this model works"); test.setOnClickListener(v -> { String key = selectedProviderKey(provider, providerKeys); if (key != null) testConfiguredModel(key, endpoint.getText().toString().trim(), model.getText().toString().trim(), apiKey.getText().toString().trim()); }); content.addView(test, match());
         Button save = button("Save this model"); save.setOnClickListener(v -> { String p = selectedProviderKey(provider, providerKeys); if (p == null) return; String value = endpoint.getText().toString().trim(); if ("ollama".equals(p) && !isAllowedOllamaAddress(value)) { toast("For Ollama use this phone, the laptop over USB, Tailscale or your home network, or a secure HTTPS address."); return; } try { SharedPreferences.Editor edit = preferences.edit().putString("provider", p).putString("endpoint", value.isBlank() && "ollama".equals(p) ? "http://127.0.0.1:11434" : value).putString("model", model.getText().toString().trim()); if (!apiKey.getText().toString().isBlank()) edit.putString("providerKey", encryptSecret(apiKey.getText().toString().trim())); edit.apply(); toast("Model settings saved securely on this phone."); showPage("Settings"); } catch (Exception error) { toast("The secret key could not be locked away, so settings were not saved."); } }); content.addView(save, match());
         card("Privacy", "Your secret keys are locked on this phone. Online models are used only when you allow a message. Models on this phone or the laptop stay on your devices.");
-        Button network = button("Connect devices & network"); network.setOnClickListener(v -> showPage("Network")); content.addView(network, match());
-        card("This phone", "This app works on its own, with memory and tasks on this phone. To link the laptop or use its internet, open Connect devices & network.");
     }
 
     private String selectedProviderKey(Spinner provider, String[] providerKeys) {
@@ -969,17 +1418,42 @@ public final class MainActivity extends Activity {
         } catch (SecurityException error) { toast("Android did not grant Bluetooth device access."); }
     }
 
+    // Face avatar (Ian's own face, from his photo) or the beaver. Default is
+    // Ian's face. The animated video (res/raw/ipa_face_avatar.mp4) plays on
+    // Home/Ask when the face is chosen; the still picture is the fallback.
+    private int avatarDrawable() { return "beaver".equals(preferences.getString("avatarStyle", "face")) ? R.drawable.ipa_avatar : R.drawable.ipa_face_avatar; }
+    private boolean avatarIsFace() { return !"beaver".equals(preferences.getString("avatarStyle", "face")); }
     private void avatar(String state) {
         TextView indicator = (TextView) findViewWithTag("ipa-avatar-state");
         if (indicator == null) return;
+        if (!"Idle".equals(state)) stopAvatarIdle();
         indicator.setText("IPA · " + state);
-        ImageView portrait = (ImageView) findViewWithTag("ipa-avatar-image");
+        android.view.View portrait = findViewWithTag("ipa-avatar-image");
         if (portrait != null) {
             portrait.animate().cancel();
             if ("Listening".equals(state) || "Thinking".equals(state) || "Speaking".equals(state)) portrait.animate().scaleX(1.06f).scaleY(1.06f).setDuration(380).withEndAction(() -> portrait.animate().scaleX(1f).scaleY(1f).setDuration(420).start()).start();
-            if ("Warning".equals(state)) portrait.setColorFilter(Color.rgb(255, 192, 110), android.graphics.PorterDuff.Mode.SRC_ATOP); else portrait.clearColorFilter();
+            if (portrait instanceof ImageView) { if ("Warning".equals(state)) ((ImageView) portrait).setColorFilter(Color.rgb(255, 192, 110), android.graphics.PorterDuff.Mode.SRC_ATOP); else ((ImageView) portrait).clearColorFilter(); }
         }
     }
+
+    // Living avatar (item 18): the beaver waves hello when a screen opens
+    // (a small tilt one way and back) and blinks every few seconds while
+    // IPA is idle. Listening / thinking / speaking states stop the idle
+    // motion and use the bigger pulse in avatar() instead.
+    private android.os.Handler avatarIdleHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable avatarIdleRunnable;
+    private void startAvatarIdle(android.view.View portrait) {
+        if (portrait == null) return;
+        stopAvatarIdle();
+        portrait.animate().rotation(-4f).setDuration(220).withEndAction(() -> portrait.animate().rotation(4f).setDuration(220).withEndAction(() -> portrait.animate().rotation(0f).setDuration(220).start()).start()).start();
+        avatarIdleRunnable = new Runnable() { public void run() {
+            if (portrait.getParent() == null) return;
+            portrait.animate().scaleY(0.88f).setDuration(90).withEndAction(() -> portrait.animate().scaleY(1f).setDuration(120).start()).start();
+            avatarIdleHandler.postDelayed(this, 4200);
+        } };
+        avatarIdleHandler.postDelayed(avatarIdleRunnable, 4200);
+    }
+    private void stopAvatarIdle() { if (avatarIdleRunnable != null) avatarIdleHandler.removeCallbacks(avatarIdleRunnable); avatarIdleRunnable = null; }
 
     private View findViewWithTag(String tag) { return root == null ? null : root.findViewWithTag(tag); }
 
@@ -993,7 +1467,10 @@ public final class MainActivity extends Activity {
                 if (models != null) for (int i = 0; i < models.length(); i++) { String name = models.getJSONObject(i).optString("name", ""); names.add(name); if (name.equals(model)) found = true; }
                 message = found ? "Connected · " + model : names.isEmpty() ? "Ollama responded, but no models were listed." : "Ollama is available. Models: " + String.join(", ", names);
                 connection.disconnect();
-            } catch (Exception error) { message = "Could not reach Ollama at this address. If using the laptop over USB, enable the IPA ADB Ollama link first."; }
+                // Batch 2 (item 13): remember this check so the Home model dot is honest.
+                boolean ok = found || !names.isEmpty();
+                preferences.edit().putBoolean("model_last_ok", ok).putLong("model_last_check", System.currentTimeMillis()).apply();
+            } catch (Exception error) { message = "Could not reach Ollama at this address. If using the laptop over USB, check the laptop link in Settings."; preferences.edit().putBoolean("model_last_ok", false).putLong("model_last_check", System.currentTimeMillis()).apply(); }
             String result = message; runOnUiThread(() -> Toast.makeText(this, result, Toast.LENGTH_LONG).show());
         });
     }
@@ -1033,6 +1510,12 @@ public final class MainActivity extends Activity {
             else if (resultCode == RESULT_CANCELED) toast("Voice input closed. Nothing was typed.");
             else toast("IPA did not hear anything. Try again, or type instead.");
         }
+        if (requestCode == VOICE_NOTE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) { ArrayList<String> spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS); if (spoken != null && !spoken.isEmpty()) { if (saveRecord("memory", "Voice note", spoken.get(0))) toast("Voice note saved to Memory."); } else toast("IPA did not hear anything."); }
+            else if (resultCode == RESULT_CANCELED) toast("Voice note closed. Nothing was saved.");
+            else toast("IPA did not hear anything. Try again, or type instead.");
+            return;
+        }
         if (requestCode == CAMERA_REQUEST) {
             if (resultCode == RESULT_OK && pendingPhotoFile != null) {
                 if (!pendingPhotoFile.isFile() || pendingPhotoFile.length() == 0) saveCameraThumbnail(data);
@@ -1040,6 +1523,69 @@ public final class MainActivity extends Activity {
                 else { pendingPhotoFile.delete(); toast("Camera opened, but this camera app did not provide a photo. Try a different camera app."); }
             } else { if (pendingPhotoFile != null) pendingPhotoFile.delete(); toast(resultCode == RESULT_CANCELED ? "Camera closed without taking a photo." : "Camera could not save the photo. Allow camera access in Android settings and try again."); }
             pendingPhotoFile = null; pendingPhoto = null;
+        }
+        // Batch 4 (item 37): monthly report as a PDF, saved where Ian picks.
+        if (requestCode == PDF_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out == null) throw new IllegalStateException("No file");
+                    IpaBatch4.writeMonthlyPdf(out, store.list("memory"), store.list("task"), store.list("money"), store.list("health"), new SimpleDateFormat("MMMM yyyy", Locale.US).format(new Date()));
+                    toast("Monthly report saved as a PDF.");
+                } catch (Exception error) { toast("The report could not be saved."); }
+            }
+            return;
+        }
+        if (requestCode == EXPORT_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out == null) throw new IllegalStateException("No file");
+                    try (OutputStreamWriter writer = new OutputStreamWriter(out, StandardCharsets.UTF_8)) { writer.write(buildBackupJson()); }
+                    toast("Backup saved. Keep the file somewhere safe.");
+                } catch (Exception error) { toast("The backup could not be saved."); }
+            }
+            return;
+        }
+        if (requestCode == IMPORT_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                    if (in == null) throw new IllegalStateException("No file");
+                    JSONObject root = new JSONObject(readAllText(in)); JSONArray records = root.optJSONArray("records");
+                    if (records == null) throw new IllegalStateException("No records");
+                    int added = 0;
+                    for (int i = 0; i < records.length(); i++) {
+                        JSONObject record = records.getJSONObject(i); String kind = record.optString("kind", "");
+                        if (!"memory".equals(kind) && !"task".equals(kind) && !"history".equals(kind)) continue;
+                        store.importRecord(kind, record.optString("title", ""), record.optString("body", ""), record.optBoolean("done", false) ? 1 : 0, record.optLong("remind_at", 0), record.optLong("created_at", System.currentTimeMillis())); added++;
+                    }
+                    ReminderReceiver.rescheduleAll(this);
+                    toast(added + (added == 1 ? " item" : " items") + " loaded from the backup.");
+                    if ("Settings".equals(currentPage)) showPage("Settings");
+                } catch (Exception error) { toast("That file could not be read as an IPA backup."); }
+            }
+            return;
+        }
+        // Batch 4 (item 34): the emergency contact Ian picked in Settings.
+        if (requestCode == EMERGENCY_PICK_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                String name = null; String number = null;
+                try (android.database.Cursor cursor = getContentResolver().query(data.getData(), new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) { if (cursor != null && cursor.moveToFirst()) { name = cursor.getString(0); number = cursor.getString(1); } }
+                catch (Exception ignored) { }
+                if (number == null || number.isBlank()) { toast("No phone number was picked."); return; }
+                preferences.edit().putString("emergencyName", name == null ? "" : name).putString("emergencyPhone", number).apply();
+                toast("Emergency contact saved: " + (name == null || name.isBlank() ? number : name) + ".");
+                if ("Settings".equals(currentPage)) showPage("Settings");
+            }
+            return;
+        }
+        if (requestCode == CONTACT_PICK_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                String number = null;
+                try (android.database.Cursor cursor = getContentResolver().query(data.getData(), new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) { if (cursor != null && cursor.moveToFirst()) number = cursor.getString(0); }
+                catch (Exception ignored) { }
+                if (number == null || number.isBlank()) { toast("No phone number was picked."); return; }
+                try { startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))); } catch (Exception error) { toast("Messages could not be opened."); }
+            }
+            return;
         }
     }
 
@@ -1052,6 +1598,120 @@ public final class MainActivity extends Activity {
     }
 
     private EditText findInput() { for (int i = 0; i < content.getChildCount(); i++) if (content.getChildAt(i) instanceof LinearLayout) { LinearLayout row = (LinearLayout) content.getChildAt(i); for (int j = 0; j < row.getChildCount(); j++) if (row.getChildAt(j) instanceof EditText) return (EditText) row.getChildAt(j); } return null; }
+    // ---- Batch 2 helpers (items 9-17) ----
+    // 15. Automatic theme: "auto" means dark AMOLED at night or when battery
+    // saver is on; otherwise the theme Ian picked. "manual" always uses his pick.
+    private String resolveTheme() {
+        if (!"auto".equals(preferences.getString("themeMode", "manual"))) return preferences.getString("theme", "forest");
+        boolean saver = false;
+        try { android.os.PowerManager pm = getSystemService(android.os.PowerManager.class); saver = pm != null && pm.isPowerSaveMode(); } catch (Exception ignored) { }
+        String auto = IpaBatch2.autoTheme(saver);
+        return auto != null ? auto : preferences.getString("theme", "forest");
+    }
+
+    // 13. Model status dot, in plain words: green = online model, orange =
+    // offline model, grey = no model. The dot on Home uses this text.
+    private String modelDotText() {
+        String provider = preferences.getString("provider", "ollama");
+        String model = preferences.getString("model", "qwen3:4b");
+        boolean hasKey = false;
+        try { hasKey = !decryptSecret(preferences.getString("providerKey", "")).isBlank(); } catch (Exception ignored) { }
+        boolean everChecked = preferences.contains("model_last_check");
+        boolean lastOk = preferences.getBoolean("model_last_ok", false);
+        String state = IpaBatch2.modelDotState(provider, hasKey, lastOk, everChecked);
+        String dot = "online".equals(state) ? "● " : "offline".equals(state) ? "● " : "○ ";
+        return dot + IpaBatch2.modelDotText(provider, model, state);
+    }
+
+    // 11. Voice replies: on by default — IPA reads answers out loud after
+    // Ask. Never speaks when speech output is not ready (no silent failure).
+    private boolean voiceRepliesOn() { return preferences.getBoolean("voiceRepliesOn", true); }
+
+    private void speakReplyIfOn(String answer) {
+        if (!voiceRepliesOn() || continuousListening) return;
+        if (textToSpeech == null || !ttsReady) return;
+        speakOut(answer, "ipa-auto-reply");
+    }
+
+    // 16. Share to IPA: another app shares text or a photo to IPA, and IPA
+    // saves it as a memory on this phone. Sharing is the permission — IPA
+    // never pulls content from other apps on its own.
+    private void handleSharedIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String type = intent.getType();
+        if (type == null) return;
+        if (type.startsWith("text/")) {
+            String shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (shared == null || shared.isBlank()) return;
+            String title = shared.length() > 48 ? shared.substring(0, 48) : shared;
+            if (saveRecord("memory", title, shared)) { toast("Saved to Memory."); showPage("Memory"); }
+            setIntent(new Intent(Intent.ACTION_MAIN));
+        } else if (type.startsWith("image/")) {
+            Uri image = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (image == null) return;
+            try {
+                File directory = new File(getFilesDir(), "shared"); if (!directory.exists()) directory.mkdirs();
+                File copy = new File(directory, "shared-" + System.currentTimeMillis() + ".jpg");
+                try (java.io.InputStream in = getContentResolver().openInputStream(image); FileOutputStream out = new FileOutputStream(copy)) {
+                    byte[] buffer = new byte[8192]; int read; while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                }
+                if (saveRecord("memory", "Photo shared to IPA", "Photo saved on this phone: " + copy.getAbsolutePath())) { toast("Photo saved to Memory."); showPage("Memory"); }
+            } catch (Exception error) { toast("That photo could not be saved."); }
+            setIntent(new Intent(Intent.ACTION_MAIN));
+        }
+    }
+
+    // 17. Second device (A03) sync: this phone sends its memories + tasks to
+    // the laptop, which holds them; the other phone pulls them from the
+    // laptop. Only runs when Ian taps the button and the workspace link is
+    // on. Nothing is deleted by a sync — only missing records are added.
+    private void addSecondDeviceSyncSection() {
+        addSectionHeading("Second device (A03)");
+        card("Sync with your other phone", "Send this phone's memories and tasks to the laptop, then pull them onto your Galaxy A03 — or the other way round. The laptop must be on and the workspace link must be on. Nothing is deleted by a sync.");
+        Button sync = button("Sync now with the other phone");
+        sync.setOnClickListener(v -> syncWithSecondDevice());
+        content.addView(sync, match());
+    }
+
+    private void syncWithSecondDevice() {
+        if (!preferences.getBoolean("linkWorkspaceOn", false)) { toast("Turn on the workspace link first (Connect devices), then sync."); return; }
+        String address = preferences.getString("laptopAddress", "").trim().replaceAll("/+$", "");
+        if (address.isBlank()) { toast("Save the laptop address first (Connect devices), then sync."); return; }
+        toast("Syncing with the laptop…");
+        worker.execute(() -> {
+            String result;
+            try {
+                String device = android.os.Build.MODEL == null ? "android-phone" : android.os.Build.MODEL;
+                String payload = IpaBatch2.buildSyncPayload(device, store.list("memory"), store.list("task"));
+                HttpURLConnection post = (HttpURLConnection) new URL(address + "/api/device-sync").openConnection();
+                post.setRequestMethod("POST"); post.setConnectTimeout(5000); post.setReadTimeout(10000); post.setDoOutput(true); post.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = post.getOutputStream()) { out.write(payload.getBytes(StandardCharsets.UTF_8)); }
+                int code = post.getResponseCode(); post.disconnect();
+                if (code < 200 || code >= 300) throw new IllegalStateException("Laptop answered " + code);
+                HttpURLConnection get = (HttpURLConnection) new URL(address + "/api/device-sync").openConnection();
+                get.setConnectTimeout(5000); get.setReadTimeout(10000);
+                String body = new String(get.getInputStream().readAllBytes(), StandardCharsets.UTF_8); get.disconnect();
+                JSONObject all = new JSONObject(body);
+                JSONArray devices = all.optJSONArray("devices");
+                int added = 0;
+                if (devices != null) {
+                    for (int i = 0; i < devices.length(); i++) {
+                        JSONObject other = devices.getJSONObject(i);
+                        if (device.equals(other.optString("device", ""))) continue;
+                        for (String[] fresh : IpaBatch2.newRecordsFromPayload(other.toString(), store.list("memory"))) {
+                            if ("memories".equals(fresh[0])) { store.add("memory", fresh[1], fresh[2]); added++; }
+                        }
+                        for (String[] fresh : IpaBatch2.newRecordsFromPayload(other.toString(), store.list("task"))) {
+                            if ("tasks".equals(fresh[0])) { store.add("task", fresh[1], fresh[2]); added++; }
+                        }
+                    }
+                }
+                result = "Sync done. " + added + " new record(s) pulled from the other phone.";
+            } catch (Exception error) { result = "Sync did not work. Check the laptop is on and the workspace link address is right."; }
+            String message = result; runOnUiThread(() -> { toast(message); showPage("Settings"); });
+        });
+    }
+
     private String deviceSummary() {
         int level = getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
         String connection = "Offline"; ConnectivityManager cm = getSystemService(ConnectivityManager.class); if (cm != null && cm.getActiveNetwork() != null) { NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork()); if (caps != null) connection = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi connected" : caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "Mobile data connected" : "Network connected"; }
@@ -1077,6 +1737,9 @@ public final class MainActivity extends Activity {
 
     private void addChat(LinearLayout transcript, String who, String value) {
         transcriptLines.add(who + "\n" + value);
+        // Batch 4 (item 36): save the chat on this phone, so Ian can come
+        // back and continue where he left off.
+        IpaBatch4.saveChatHistory(store, transcriptLines);
         addChatView(transcript, who, value);
     }
     private void addChatView(LinearLayout transcript, String who, String value) {
@@ -1085,20 +1748,32 @@ public final class MainActivity extends Activity {
         if (pageScroll != null) pageScroll.post(() -> pageScroll.fullScroll(View.FOCUS_DOWN));
     }
     private void title(String value, String subtitle) {
-        TextView heading = body(value, TEXT); heading.setTextSize(isNarrowScreen() ? 25 : 29); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(heading);
+        TextView heading = body(value, screenAccent != 0 ? screenAccent : TEXT); heading.setTextSize((isNarrowScreen() ? 25 : 29) + (isBigText() ? 4 : 0)); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(heading);
         TextView sub = body(subtitle, MUTED); sub.setTextSize(14); sub.setPadding(0, dp(3), 0, dp(18)); content.addView(sub);
         if ("Home".equals(value) || "IPA".equals(value) || "Ask IPA".equals(value)) {
             LinearLayout identity = new LinearLayout(this); identity.setGravity(Gravity.CENTER_VERTICAL); identity.setPadding(dp(10), dp(9), dp(14), dp(9)); identity.setBackground(background(SURFACE, 20)); identity.setElevation(dp(5));
-            ImageView portrait = new ImageView(this); portrait.setTag("ipa-avatar-image"); portrait.setImageResource(R.drawable.ipa_avatar); portrait.setScaleType(ImageView.ScaleType.CENTER_CROP); portrait.setBackground(background(Color.BLACK, 16)); portrait.setClipToOutline(true);
-            LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(dp(isNarrowScreen() ? 56 : 66), dp(isNarrowScreen() ? 56 : 66)); imageParams.rightMargin = dp(12); identity.addView(portrait, imageParams);
+            android.view.View portrait;
+            LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(dp(isNarrowScreen() ? 56 : 66), dp(isNarrowScreen() ? 56 : 66)); imageParams.rightMargin = dp(12);
+            if (avatarIsFace()) {
+                // Animated face: the mp4 loops silently. If the video cannot
+                // play, fall back to the still face picture.
+                android.widget.VideoView video = new android.widget.VideoView(this); video.setTag("ipa-avatar-image"); video.setBackground(background(Color.BLACK, 16)); video.setClipToOutline(true);
+                video.setVideoURI(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ipa_face_avatar));
+                video.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0f, 0f); video.start(); });
+                video.setOnErrorListener((mp, what, extra) -> { video.setVisibility(android.view.View.GONE); ImageView still = new ImageView(this); still.setImageResource(R.drawable.ipa_face_avatar); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); identity.addView(still, 0, imageParams); return true; });
+                portrait = video; identity.addView(portrait, imageParams);
+            } else {
+                ImageView still = new ImageView(this); still.setTag("ipa-avatar-image"); still.setImageResource(avatarDrawable()); still.setScaleType(ImageView.ScaleType.CENTER_CROP); still.setBackground(background(Color.BLACK, 16)); still.setClipToOutline(true); portrait = still; identity.addView(portrait, imageParams);
+            }
             TextView status = body("IPA · Idle", MINT); status.setTag("ipa-avatar-state"); status.setTypeface(Typeface.DEFAULT, Typeface.BOLD); status.setTextSize(15); status.setSingleLine(false); identity.addView(status);
             content.addView(identity, match());
+            startAvatarIdle(portrait);
         }
     }
-    private void card(String heading, String detail) { LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(16), dp(15), dp(16), dp(15)); card.setBackground(background(SURFACE, 20)); card.setElevation(dp(2)); TextView h = body(heading, MINT); h.setTypeface(Typeface.DEFAULT, Typeface.BOLD); card.addView(h); TextView d = body(detail, TEXT); d.setTextSize(isNarrowScreen() ? 13 : 14); d.setPadding(0, dp(7), 0, 0); d.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY); d.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NORMAL); card.addView(d); LinearLayout.LayoutParams p = match(); p.bottomMargin = dp(12); content.addView(card, p); }
+    private void card(String heading, String detail) { LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(16), dp(15), dp(16), dp(15)); card.setBackground(background(SURFACE, 22)); card.setElevation(dp(6)); TextView h = body(heading, MINT); h.setTypeface(Typeface.DEFAULT, Typeface.BOLD); card.addView(h); TextView d = body(detail, TEXT); d.setTextSize(isNarrowScreen() ? 13 : 14); d.setPadding(0, dp(7), 0, 0); d.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY); d.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NORMAL); card.addView(d); LinearLayout.LayoutParams p = match(); p.bottomMargin = dp(12); content.addView(card, p); }
     private EditText field(String hint) { EditText input = new EditText(this); input.setHint(hint); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setSingleLine(true); input.setBackground(background(SURFACE, 14)); input.setPadding(dp(13), dp(10), dp(13), dp(10)); return input; }
-    private Button button(String label) { Button b = new Button(this); b.setText(label); b.setTextColor(BG); b.setAllCaps(false); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setBackground(background(MINT, 14)); b.setPadding(dp(10), dp(7), dp(10), dp(7)); b.setMinWidth(0); b.setMinimumWidth(0); b.setSingleLine(false); b.setMaxLines(2); b.setEllipsize(android.text.TextUtils.TruncateAt.END); return b; }
-    private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize(isNarrowScreen() ? 14 : 15); return v; }
+    private Button button(String label) { Button b = new Button(this); b.setText(label); b.setTextColor(BG); b.setAllCaps(false); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setBackground(background(MINT, 16)); b.setElevation(dp(3)); b.setPadding(dp(10), dp(7), dp(10), dp(7)); b.setMinWidth(0); b.setMinimumWidth(0); b.setSingleLine(false); b.setMaxLines(2); b.setEllipsize(android.text.TextUtils.TruncateAt.END); return b; }
+    private TextView body(String text, int color) { TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize((isNarrowScreen() ? 14 : 15) + (isBigText() ? 3 : 0)); return v; }
     private GradientDrawable background(int color, int radius) { GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(218, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(190, Color.red(color), Color.green(color), Color.blue(color))}); d.setCornerRadius(dp(radius)); d.setStroke(dp(1), Color.argb(90, Color.red(MINT), Color.green(MINT), Color.blue(MINT))); return d; }
     private void applyTheme(String theme) { currentTheme = theme; if ("arctic".equals(theme)) { BG = Color.rgb(222, 233, 242); SURFACE = Color.rgb(244, 248, 252); MINT = Color.rgb(20, 115, 94); TEXT = Color.rgb(23, 42, 55); MUTED = Color.rgb(75, 98, 112); } else if ("graphite".equals(theme)) { BG = Color.rgb(27, 29, 34); SURFACE = Color.rgb(43, 46, 53); MINT = Color.rgb(143, 209, 184); TEXT = Color.rgb(237, 242, 239); MUTED = Color.rgb(168, 180, 174); } else if ("amoled".equals(theme)) { BG = Color.BLACK; SURFACE = Color.rgb(12, 14, 14); MINT = Color.rgb(130, 220, 184); TEXT = Color.WHITE; MUTED = Color.rgb(175, 190, 182); } else if ("nyumbani".equals(theme)) { BG = Color.rgb(46, 26, 14); SURFACE = Color.rgb(92, 52, 26); MINT = Color.rgb(255, 183, 77); TEXT = Color.rgb(255, 244, 220); MUTED = Color.rgb(232, 196, 150); } else { BG = Color.rgb(15, 30, 25); SURFACE = Color.rgb(27, 47, 39); MINT = Color.rgb(161, 211, 174); TEXT = Color.rgb(237, 244, 237); MUTED = Color.rgb(177, 194, 181); } if (root != null) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); updateBackgroundOverlay(); } }
     // Background overlay: the Nyumbani savannah photo (Nyumbani theme only) plus
@@ -1108,23 +1783,26 @@ public final class MainActivity extends Activity {
     // photo is off, so the flag stays visible on Forest/Arctic/Graphite/AMOLED.
     private static final float FLAG_ALPHA = 0.25f; private static final float SHIELD_ALPHA = 0.25f; // same as FLAG_ALPHA: shield stays almost transparent, matching the flag
     private boolean flagOn() { return preferences.getBoolean("kenyaFlagOn", true); }
+    // Themes with a real photo background. AMOLED has none on purpose:
+    // plain black saves battery, and a photo would defeat the point.
+    private boolean hasThemePhoto() { return "nyumbani".equals(currentTheme) || "forest".equals(currentTheme) || "arctic".equals(currentTheme) || "graphite".equals(currentTheme); }
     private void updateBackgroundOverlay() {
         if (root == null) return;
-        boolean needOverlay = "nyumbani".equals(currentTheme) || flagOn();
+        boolean needOverlay = hasThemePhoto() || flagOn();
         if (!needOverlay) { hideBackgroundOverlay(); root.setBackgroundColor(BG); return; }
         root.setBackgroundColor(Color.TRANSPARENT);
         showBackgroundOverlay();
     }
     private void showBackgroundOverlay() {
         if (nyumbaniBackgroundView != null) {
-            nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+            nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
             nyumbaniBackgroundView.setFlagOn(flagOn());
             nyumbaniBackgroundView.setBgColor(BG);
             if (nyumbaniWaveAnimator != null && !nyumbaniWaveAnimator.isRunning()) nyumbaniWaveAnimator.start();
             return;
         }
         nyumbaniBackgroundView = new NyumbaniBackgroundView(this);
-        nyumbaniBackgroundView.setPhotoMode("nyumbani".equals(currentTheme));
+        nyumbaniBackgroundView.setPhotoMode(hasThemePhoto()); nyumbaniBackgroundView.setTheme(currentTheme);
         nyumbaniBackgroundView.setFlagOn(flagOn());
         nyumbaniBackgroundView.setBgColor(BG);
         android.view.View decor = getWindow().getDecorView();
@@ -1136,20 +1814,25 @@ public final class MainActivity extends Activity {
         nyumbaniWaveAnimator.start();
     }
     private void hideBackgroundOverlay() { if (nyumbaniWaveAnimator != null) nyumbaniWaveAnimator.cancel(); if (nyumbaniBackgroundView != null) { android.view.View decor = getWindow().getDecorView(); if (decor instanceof android.view.ViewGroup) ((android.view.ViewGroup) decor).removeView(nyumbaniBackgroundView); nyumbaniBackgroundView = null; } }
-    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
+    private static final class NyumbaniBackgroundView extends View { private float wavePhase = 0f; private boolean showPhoto = true; private boolean flagOn = true; private int bgColor = Color.rgb(15, 30, 25); private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private Bitmap savannahPhoto; private Bitmap themePhoto; private String themeName = ""; private final Rect srcRect = new Rect(); private final RectF dstRect = new RectF(); NyumbaniBackgroundView(Context context) { super(context); try { savannahPhoto = BitmapFactory.decodeResource(context.getResources(), R.drawable.nyumbani_savannah); } catch (Exception ignored) { savannahPhoto = null; } }
+    // Photo for the current theme: forest, snow, city night, or savannah.
+    // If the photo is missing, drawPhotoBackground falls back to the theme
+    // colour, so the app still looks right.
+    void setTheme(String theme) { if (theme == null || theme.equals(themeName)) return; themeName = theme; if (themePhoto != null && !themePhoto.isRecycled()) themePhoto.recycle(); themePhoto = null; int res = 0; if ("forest".equals(theme)) res = R.drawable.theme_forest; else if ("arctic".equals(theme)) res = R.drawable.theme_arctic; else if ("graphite".equals(theme)) res = R.drawable.theme_graphite; else if ("nyumbani".equals(theme)) res = R.drawable.nyumbani_savannah; if (res != 0) { try { themePhoto = BitmapFactory.decodeResource(getResources(), res); } catch (Exception ignored) { themePhoto = null; } } invalidate(); } @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (savannahPhoto != null && !savannahPhoto.isRecycled()) { savannahPhoto.recycle(); savannahPhoto = null; } if (themePhoto != null && !themePhoto.isRecycled()) { themePhoto.recycle(); themePhoto = null; } } void setWavePhase(float phase) { wavePhase = phase; invalidate(); } void setPhotoMode(boolean photo) { showPhoto = photo; invalidate(); } void setFlagOn(boolean on) { flagOn = on; invalidate(); } void setBgColor(int color) { bgColor = color; invalidate(); } @Override protected void onDraw(Canvas canvas) { super.onDraw(canvas); float w = getWidth(); float h = getHeight(); if (w <= 0 || h <= 0) return; if (showPhoto) drawPhotoBackground(canvas, w, h); else { paint.setShader(null); paint.setColor(bgColor); paint.setAlpha(255); canvas.drawRect(0, 0, w, h, paint); } if (flagOn) drawWavingFlag(canvas, w, h); } private void drawPhotoBackground(Canvas canvas, float w, float h) {
         // Realistic Nyumbani photo (option 3: dusk savannah, acacia + giraffe).
         // Center-crop it to fill the screen, whatever the phone's shape is.
-        if (savannahPhoto != null && !savannahPhoto.isRecycled()) {
-            float bw = savannahPhoto.getWidth(); float bh = savannahPhoto.getHeight();
+        Bitmap photo = themePhoto != null ? themePhoto : savannahPhoto;
+        if (photo != null && !photo.isRecycled()) {
+            float bw = photo.getWidth(); float bh = photo.getHeight();
             float scale = Math.max(w / bw, h / bh);
             float dw = bw * scale; float dh = bh * scale;
             float left = (w - dw) / 2f; float top = (h - dh) / 2f;
             srcRect.set(0, 0, (int) bw, (int) bh); dstRect.set(left, top, left + dw, top + dh);
             paint.setShader(null); paint.setAlpha(255);
-            canvas.drawBitmap(savannahPhoto, srcRect, dstRect, paint);
+            canvas.drawBitmap(photo, srcRect, dstRect, paint);
         } else {
-            // Fallback if the photo could not load: warm sunset brown.
-            paint.setShader(null); paint.setColor(Color.rgb(46, 26, 14)); canvas.drawRect(0, 0, w, h, paint);
+            // Fallback if the photo could not load: the theme colour.
+            paint.setShader(null); paint.setColor(bgColor); canvas.drawRect(0, 0, w, h, paint);
         }
         // Readability scrim: a soft dark wash so cream text on Home/Ask/Memory/
         // Tasks stays readable over the bright photo. Strongest at the top and
@@ -1173,9 +1856,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, -2, 1); secondParams.setMargins(dp(6), 0, 0, dp(10)); row.addView(second, secondParams);
     }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) { if ("Voice".equals(currentPage)) showPage("Voice"); else launchVoiceInput(); } else toast("Microphone permission was not granted. Voice stays off \u2014 typing still works."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode, permissions, grantResults); if (requestCode == NOTIFICATION_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) { toast("Pop-up reminders are on."); deliverDueReminders(); } else toast("Pop-up reminders stay off. Reminders still show in Tasks."); showPage("Tasks"); return; } if (requestCode == PERMISSION_SCREEN_REQUEST) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) toast("Android permission granted."); else toast("Android permission was not granted. That ability stays off."); showPage("Permissions"); return; } if (requestCode == CONTINUOUS_VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginContinuousVoice(); else toast("Microphone permission was not granted."); } if (requestCode == BLUETOOTH_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetooth(); else toast("Bluetooth permission was not granted."); } if (requestCode == VOICE_PERMISSION) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) { if ("Voice".equals(currentPage)) showPage("Voice"); else launchVoiceInput(); } else toast("Microphone permission was not granted. Voice stays off \u2014 typing still works."); } if (requestCode == 45 && pendingWebPermission != null) { boolean granted = true; for (String permission : permissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) granted = false; PermissionRequest request = pendingWebPermission; pendingWebPermission = null; if (granted) request.grant(request.getResources()); else request.deny(); } }
     @Override protected void onSaveInstanceState(Bundle outState) { super.onSaveInstanceState(outState); outState.putStringArrayList("transcript", transcriptLines); }
     @Override protected void onStop() { super.onStop(); if (continuousListening) stopContinuousVoice(); }
+    @Override protected void onResume() { super.onResume(); deliverDueReminders(); }
     @Override public void onBackPressed() { if ("Workspace".equals(currentPage) && workspaceView != null && workspaceView.getVisibility() == View.VISIBLE && workspaceView.canGoBack()) { workspaceView.goBack(); return; } if (!"Home".equals(currentPage)) showPage("Home"); else super.onBackPressed(); }
-    @Override protected void onDestroy() { super.onDestroy(); hideBackgroundOverlay(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
+    @Override protected void onDestroy() { super.onDestroy(); stopAvatarIdle(); hideBackgroundOverlay(); worker.shutdownNow(); if (store != null) store.close(); if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); } }
 }

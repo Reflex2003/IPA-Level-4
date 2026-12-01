@@ -15,7 +15,7 @@ test('installable app manifest points to the local IPA shell', async () => {
 
 test('offline worker caches only the static shell and bypasses all API requests', async () => {
   const worker = await fs.readFile(path.join(publicRoot, 'service-worker.js'), 'utf8');
-  assert.match(worker, /const CACHE_NAME = 'ipa-shell-v16'/, 'bump the shell cache so installed clients discard stale assets');
+  assert.match(worker, /const CACHE_NAME = 'ipa-shell-v20'/, 'bump the shell cache so installed clients discard stale assets');
   assert.match(worker, /request\.method !== 'GET' \|\| url\.origin !== self\.location\.origin \|\| url\.pathname\.startsWith\('\/api\/'\)/);
   assert.match(worker, /const APP_SHELL = \[/);
   assert.doesNotMatch(worker, /caches\.open\([^)]*\)\.then\([^)]*request\.url/);

@@ -401,6 +401,12 @@ body.nav-compact .nav-category > summary { display: none; }
 .brand-mark--image img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .avatar--hero { border-radius: 30%; overflow: visible; background: #020403; box-shadow: 0 14px 34px #0008, 0 0 28px #4ad98422; }
 .avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; border: 1px solid #7ac79770; border-radius: 30%; transition: transform .35s ease, filter .35s ease; }
+.avatar-video { display: block; width: 100%; height: 100%; object-fit: cover; border: 1px solid #7ac79770; border-radius: 30%; }
+#ipa-avatar.avatar--neutral .avatar-video { animation: ipa-video-idle 4.2s ease-in-out infinite; }
+@keyframes ipa-video-idle { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.96); } 98% { transform: scaleY(1); } }
+#ipa-avatar.avatar--thinking .avatar-video { animation: ipa-image-thinking 1.5s ease-in-out infinite; }
+#ipa-avatar.avatar--speaking .avatar-video { filter: drop-shadow(0 0 12px #76f28b88); transform: scale(1.025); }
+#ipa-avatar.avatar--listening .avatar-video { filter: drop-shadow(0 0 14px #60ecb4aa); }
 .avatar--hero .avatar-ring { inset: -9px; border-radius: 35%; border-color: #62db8666; }
 #ipa-avatar.avatar--thinking .avatar-image { animation: ipa-image-thinking 1.5s ease-in-out infinite; }
 #ipa-avatar.avatar--speaking .avatar-image { filter: drop-shadow(0 0 12px #76f28b88); transform: scale(1.025); }
@@ -408,3 +414,154 @@ body.nav-compact .nav-category > summary { display: none; }
 #ipa-avatar.avatar--concerned .avatar-ring { border-color: #f2a65b; box-shadow: 0 0 18px #f2a65b44; }
 @keyframes ipa-image-thinking { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px) scale(1.015); } }
 @media (max-width: 600px) { .avatar--hero { width: 82px; height: 82px; margin: 0 0 0 12px; transform: none; } }
+
+/* ---- Batch 3: appearance (items 18-27) ---- */
+/* 19. Photo background for every theme (AMOLED stays plain dark to save battery).
+   Each photo has a dark scrim so text stays readable; if a photo is missing
+   the theme colour underneath still shows. */
+body.theme-forest { background: linear-gradient(rgba(7, 29, 25, .62), rgba(7, 29, 25, .72)), url('/theme-forest.jpg') center / cover fixed, #071d19; }
+body.theme-arctic { background: linear-gradient(rgba(238, 244, 248, .55), rgba(238, 244, 248, .68)), url('/theme-arctic.jpg') center / cover fixed, #eef4f8; }
+body.theme-graphite { background: linear-gradient(rgba(26, 28, 31, .62), rgba(26, 28, 31, .74)), url('/theme-graphite.jpg') center / cover fixed, #1a1c1f; }
+/* 27. A small Kenya touch on every theme: a thin black-red-green strip at the
+   very top of the screen, on all themes, not only Nyumbani. */
+.kenya-strip { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 30; pointer-events: none; background: linear-gradient(90deg, #000 0 33%, #922529 33% 66%, #006341 66% 100%); opacity: .85; }
+/* 20. Cards with depth: bigger rounded corners and a soft shadow, so cards
+   and buttons look pressable instead of flat. */
+.metric-card, .panel, .record-card, .module-tile, .device-summary-card, .group-card { border-radius: 18px; box-shadow: 0 10px 26px #0003, inset 0 1px 0 #ffffff14; }
+.button { border-radius: 12px; box-shadow: 0 3px 10px #0002; }
+.button:active { transform: translateY(1px) scale(.98); box-shadow: 0 1px 4px #0002; }
+/* 24. Smooth screen changes and button feedback. Motion is turned off for
+   people who ask their system for less motion. */
+.view.active { animation: view-in .22s ease-out; }
+@keyframes view-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .view.active, #kenya-flag .flag-wave, #ipa-avatar.avatar--neutral .eye, #ipa-avatar.avatar--neutral { animation: none !important; transition: none !important; }
+  .button:hover, .nav-item:hover, .group-card:hover { transform: none !important; }
+}
+/* 21. Big text mode: one toggle in Settings makes text bigger everywhere. */
+body.big-text { font-size: 112.5%; }
+body.big-text .nav-item, body.big-text .button, body.big-text .panel, body.big-text .metric-card { font-size: 1.06rem; }
+body.big-text .topbar h1 { font-size: 2rem; }
+/* 23. A different accent colour for each main screen, so you know where you
+   are by colour alone. Set by JS: body[data-screen="chat"|"memory"|"tasks"]. */
+body[data-screen="chat"] { --mint: #ffb74d; --gold: #ffb74d; }
+body[data-screen="memory"] { --mint: #74d7b4; --gold: #74d7b4; }
+body[data-screen="tasks"] { --mint: #f2a65b; --gold: #f2a65b; }
+/* 18. Living avatar: when IPA is idle it blinks every few seconds and gently
+   bobs, like a wave hello. Thinking / listening / speaking states already
+   exist and are unchanged. */
+#ipa-avatar.avatar--neutral .eye { animation: avatar-blink 4.2s ease-in-out infinite; }
+@keyframes avatar-blink { 0%, 91%, 100% { transform: scaleY(1); } 94%, 96% { transform: scaleY(.12); } }
+#ipa-avatar.avatar--neutral { animation: avatar-bob 5s ease-in-out infinite; }
+@keyframes avatar-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+/* 22 + 26. Phone bottom bar mirrors the phone app: Home, Ask, Memory, Tasks,
+   Settings — with Ask in the centre, bigger and gold, like the beaver button. */
+@media (max-width: 860px) {
+  .bottom-nav { padding: 6px 8px 8px; }
+  .bottom-nav-item.bottom-nav-item--ask { margin-top: -22px; }
+  .bottom-nav-item.bottom-nav-item--ask span { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--gold, #f2bd5b); color: #2e1a0e; font-size: 1.5rem; box-shadow: 0 6px 16px #0005; border: 2px solid #fff3; }
+  .bottom-nav-item.bottom-nav-item--ask small { font-weight: 800; color: var(--gold, #f2bd5b); }
+  .bottom-nav-item.bottom-nav-item--ask.active small { color: var(--gold, #f2bd5b); }
+}
+
+/* Batch 2 (items 9-17): model status dot, daily briefing panel, pinned memories. */
+.model-dot { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--hatch-widget-surface-muted, rgba(127, 127, 127, 0.15)); }
+.model-dot--online { color: #1d7a4d; }
+.model-dot--offline { color: #b26a00; }
+.model-dot--none { color: #777; }
+.briefing-panel { margin-top: 16px; }
+.briefing-panel #briefing-text { margin: 4px 0 12px; }
+.record-card--pinned { border-left: 4px solid var(--hatch-widget-accent, #d9a441); }
+
+/* Web simplification (2026-12-01): quick actions, Talk button, Simple mode. */
+.quick-actions-panel { margin-bottom: 14px; }
+.quick-actions-row { margin-top: 4px; }
+.talk-button { width: 100%; margin-top: 14px; padding: 18px 20px; font-size: 1.15rem; font-weight: 800; }
+.call-text-panel { margin-top: 12px; }
+.call-text-panel .search-input { flex: 1 1 180px; }
+#settings-camera-video { width: 100%; max-height: 260px; margin-top: 10px; border-radius: 12px; background: #000; }
+#reminder-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+#reminder-banner[hidden] { display: none; }
+/* Simple mode: advanced entries are hidden, never deleted. The class is
+   set on <body> by app.js; the mode toggle lives in Settings. */
+body.simple-mode [data-advanced] { display: none !important; }
+
+/* ---- Web layout fix (2026-12-01): buttons and tabs alignment ----
+   Ian reported buttons/tabs not lining up on the laptop. Fixes:
+   (a) top bar wraps instead of crowding/overflowing on laptop widths;
+   (b) buttons in the same row share the width, so rows line up;
+   (c) Settings rows get one straight control column;
+   (d) bottom nav tabs take exactly equal widths;
+   (e) sidebar tab labels no longer overflow their column at <=860px. */
+.topbar { flex-wrap: wrap; gap: 12px; }
+.topbar > div:first-child { flex: 1 1 260px; min-width: 0; }
+.topbar-right { flex-wrap: wrap; justify-content: flex-end; }
+.topbar-right .search-container { flex: 1 1 180px; min-width: 160px; max-width: 260px; }
+.topbar-right > *:not(.search-container) { flex-shrink: 0; }
+/* Headings that sit next to a button wrap cleanly instead of squeezing it. */
+.section-heading, .panel-heading, .record-heading, .settings-row { flex-wrap: wrap; }
+/* Rows made only of buttons share the width equally, so e.g. "See tasks /
+   See reminders" and "Speak a sample / Stop speech" line up. Rows that
+   also hold an input, a select, a link or a pill keep their natural size,
+   and a row with a single button is left alone. */
+.button-row:has(> .button + .button):not(:has(input, select, a, .pill)) > .button,
+.button-row:has(> .button + label.button):not(:has(input, select, a, .pill)) > .button,
+.button-row:has(> .button + label.button):not(:has(input, select, a, .pill)) > label.button { flex: 1 1 0; min-width: 0; }
+/* Settings: one straight control column — label on the left, control on the
+   right, every control the same height and at least the same width. */
+.settings-row > div:first-child { flex: 1 1 auto; min-width: 0; }
+.settings-row > select, .settings-row > button { flex: 0 0 auto; min-width: 190px; min-height: 38px; }
+.settings-row > .button-row { flex: 0 1 300px; min-width: 190px; }
+/* Bottom nav tabs: exactly equal widths, labels centred under the icons. */
+@media (max-width: 860px) {
+  .bottom-nav-item { flex: 1 1 0; min-width: 0; }
+  /* Sidebar tab labels: long group names ("Devices & Connectivity") wrap
+     instead of overflowing their column; long tab names get an ellipsis. */
+  .nav-category > summary { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; white-space: normal; line-height: 1.25; }
+  .nav-category > summary::after { float: none; margin-left: 0; }
+  .nav-item { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 600px) {
+  .settings-row > select, .settings-row > button, .settings-row > .button-row { min-width: 0; flex: 1 1 140px; }
+}
+
+/* ---- Web nav layout fix (2026-12-01) ----
+   Ian: the Workspace navigation covered the panel even when it was not
+   expanded, so he could not see everything. Root cause: the sidebar was
+   `position: fixed` at a fixed 248px, and compact mode only hid the
+   labels — it never narrowed the bar, so the panel was squeezed behind
+   a mostly-empty strip. On narrow screens an open nav group also floated
+   over the panel as a fixed popover. Fix: the shell is now a real flex
+   row, so the sidebar and the panel sit side by side and can never
+   overlap. Compact = a narrow 76px icon bar, expanded = 248px, and the
+   panel always takes the rest of the width in both modes. */
+.app-shell { display: flex; align-items: stretch; }
+.sidebar { position: sticky; top: 0; bottom: auto; height: 100vh; flex: 0 0 248px; }
+.sidebar .nav-list { min-height: 0; }
+.main-area { flex: 1 1 0; min-width: 0; margin-left: 0; }
+/* Compact: narrow icon bar; the freed space goes to the panel. */
+body.nav-compact .sidebar { flex-basis: 76px; width: 76px; padding: 26px 10px 18px; align-items: center; }
+body.nav-compact .brand { padding: 0 0 24px; justify-content: center; }
+body.nav-compact .brand > span:last-child,
+body.nav-compact .nav-caption,
+body.nav-compact .sidebar-bottom span:last-child { display: none; }
+body.nav-compact .sidebar-bottom { justify-content: center; padding: 15px 0 0; }
+body.nav-compact .nav-list { align-items: center; }
+/* Narrow screens: the sidebar is a top bar, not a side strip, so compact
+   mode must not hide nav items or labels here — everything stays visible.
+   Open nav groups expand in place and push the panel down instead of
+   floating over it, and the panel gets enough bottom space to clear the
+   fixed bottom bar (with its raised gold Ask button). */
+@media (max-width: 860px) {
+  .app-shell { display: block; }
+  .sidebar { position: sticky; top: 0; width: 100%; height: auto; flex: none; }
+  .main-area { padding-bottom: 92px; }
+  body.nav-compact .sidebar { width: 100%; flex: none; padding: 10px 12px; align-items: stretch; }
+  body.nav-compact .brand { padding: 0 4px 10px; justify-content: flex-start; }
+  body.nav-compact .brand > span:last-child { display: block; }
+  body.nav-compact .nav-item:not([data-nav-key]) { display: flex; }
+  body.nav-compact .nav-item { width: auto; height: auto; }
+  body.nav-compact .nav-item .nav-label { display: inline; }
+  body.nav-compact .nav-category > summary { display: flex; }
+  .nav-category[open] .nav-category-items { position: static; max-height: none; border: 0; background: transparent; box-shadow: none; }
+}
